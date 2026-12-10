@@ -2,7 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
-html,
+/*
+ * One fluid scale for everything. All sizes in the app are rem-based, so the
+ * whole UI shrinks together in Tesla's half-height window (~800×330 CSS px
+ * once the car's browser zoom is applied) and grows on a full-size display,
+ * instead of fixed desktop-sized tiles overflowing a small viewport.
+ */
+html {
+  font-size: clamp(13px, 0.55vw + 1.05vh + 5px, 19px);
+  height: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
 body,
 #root {
   height: 100%;
@@ -10,6 +21,61 @@ body,
 
 body {
   margin: 0;
-  background: #0a0c10;
+  background: #07090c;
+  color: #fff;
+  font-family: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  /* No double-tap zoom → taps are delivered without the 300 ms wait. */
+  touch-action: manipulation;
+}
+
+input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Momentum scrolling areas that must not chain into the page. */
+  .scroll-area {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  }
+  .scroll-area::-webkit-scrollbar {
+    width: 6px;
+  }
+  .scroll-area::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
+  }
+  .clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
 }

@@ -1,29 +1,25 @@
 // Core domain types for the in-car media app.
 
-export type MediaKind = 'live-tv' | 'youtube' | 'youtube-live';
-
 /**
- * Which decode/transport engine should play a given source.
- *
- * Mirrors the architecture observed on sefirox.com, which uses three engines:
- *  - `hls`      : hls.js -> <video>            (Twitch / generic HLS, works today)
- *  - `jsmpeg`   : JSMpeg -> <canvas> over ws   (low-latency live TV relay)
- *  - `webcodecs`: mediabunny (WebCodecs) -> <canvas> + Web Audio (YouTube VOD)
+ * Which pipeline plays a stream.
+ *  - `canvas`: fetch → demux (mediabunny) → WebCodecs decode → <canvas>, audio
+ *              through Web Audio. The in-car path: it never touches a <video>
+ *              element, which is what the car's browser restricts.
+ *  - `video` : hls.js / native → <video>. Compatibility fallback for browsers
+ *              without WebCodecs.
  */
-export type EngineKind = 'hls' | 'jsmpeg' | 'webcodecs' | 'native';
+export type EngineKind = 'canvas' | 'video';
+
+export type ChannelStatus = 'up' | 'down' | 'unknown';
 
 export interface Channel {
   id: string;
   name: string;
   group: string;
   /** Public HLS playlist for the broadcaster. */
-  hlsUrl: string;
-  /** Optional low-latency MPEG1-TS WebSocket relay (backend phase). */
-  wsRelayUrl?: string;
+  url: string;
   logo?: string;
-  /** Accent used for the channel card gradient. */
-  accent?: string;
-  description?: string;
+  status?: ChannelStatus;
 }
 
 export interface YouTubeVideo {
@@ -32,19 +28,29 @@ export interface YouTubeVideo {
   channel: string;
   thumbnail: string;
   duration?: string;
+  views?: string;
   isLive?: boolean;
 }
 
-/** A fully-resolved thing the player can play. */
-export interface MediaSourceSpec {
-  kind: MediaKind;
-  engine: EngineKind;
-  /** Primary media URL (HLS playlist, ws relay, or direct media stream). */
+/** Something the passenger picked to watch. */
+export type MediaItem =
+  | { kind: 'channel'; channel: Channel }
+  | { kind: 'youtube'; video: YouTubeVideo };
+
+/** A resolved, directly fetchable stream handed to a playback engine. */
+export interface StreamSpec {
+  /** HLS playlist, or a progressive / video-only media file. */
   url: string;
-  /** Optional separate audio track URL (YouTube serves audio/video apart). */
+  /** Separate audio file (YouTube adaptive streams). */
   audioUrl?: string;
-  title: string;
-  subtitle?: string;
-  poster?: string;
-  isLive?: boolean;
+  /** Muxed file a plain <video> can play (YouTube 360p). */
+  progressiveUrl?: string;
+  hls: boolean;
+  live: boolean;
 }
+
+export const itemKey = (item: MediaItem): string =>
+  item.kind === 'channel' ? `ch:${item.channel.id}` : `yt:${item.video.videoId}`;
+
+export const itemTitle = (item: MediaItem): string =>
+  item.kind === 'channel' ? item.channel.name : item.video.title;

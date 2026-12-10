@@ -1,66 +1,70 @@
 # DrivePlay Media Proxy
 
-Backend for the in-car media app. It does the two things a static frontend
-can't: proxy live-TV HLS streams (defeating CORS so **every** channel plays,
-not just CORS-enabled ones) and resolve YouTube streams.
-
-Mirrors the request contract the frontend already speaks (`src/car/player/proxyClient.ts`).
+Backend for the in-car media app. It does what a static frontend can't: fetch
+live-TV streams and YouTube media on the app's behalf and hand them back with
+CORS, so the in-car player can download and decode the bytes itself.
 
 ## Endpoints
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/health` | Liveness check |
-| GET | `/api/track/proxy?url=<m3u8>&rewrite_m3u8=1` | Live TV HLS proxy + playlist rewrite |
-| GET | `/api/track/proxy?url=<segment>` | Segment / key passthrough (range-aware) |
+| GET | `/health` | `{ ok, youtube, regionalEgress, version }` |
+| GET | `/api/channels` | Channel catalog with live health (`up` / `down` / `unknown`) |
+| GET | `/api/track/proxy?url=<playlist or segment>[&tail=<s>]` | HLS proxy: playlists are rewritten to route back through here; segments/keys stream through with range support. `tail` cuts a live playlist to its newest segments. |
 | GET | `/api/youtube/search?q=…&limit=…` | YouTube search |
-| GET | `/api/youtube/resolve?url=<watch url or id>` | Resolve to playable stream URL(s) |
-| GET | `/api/youtube/proxy?url=<googlevideo url>` | YouTube media passthrough |
+| GET | `/api/youtube/suggest?q=…` | Search suggestions |
+| GET | `/api/youtube/resolve?id=<id>&h=720&fps=30` | Stream URLs for a video (H.264 video + AAC audio, muxed fallback, or HLS for live) |
+| GET | `/api/youtube/proxy?url=<googlevideo url>` | YouTube media passthrough (range-aware, fetched upstream in bounded chunks) |
+
+## Layout
+
+| File | What it does |
+|------|--------------|
+| `src/index.js` | Express app, CORS, routes |
+| `src/hlsProxy.js` | HLS proxy + stream health probe |
+| `src/playlist.js` | Live-playlist trimming (`tail`) |
+| `src/channels.js`, `src/channels.json` | Catalog and the background health sweep |
+| `src/youtube.js` | Search / suggest / resolve (yt-dlp) / media proxy |
+| `src/http.js` | Keep-alive upstream client, optional regional egress with auto-fallback |
+| `src/security.js` | SSRF guard (public http(s) hosts only) |
+
+`src/channels.json` is the same file as the frontend's `src/data/channels.json`;
+the app shows its bundled copy instantly and then swaps in `/api/channels`.
 
 ## Run locally
 
 ```bash
 cd server
-cp .env.example .env
 npm install
-npm run dev          # or: npm start
-curl localhost:8787/health
+npm start            # Node 22+; http://localhost:8787/health
 ```
 
-## Connect the frontend
-
-Point the app at this service via either:
-
-- **Build env:** set `VITE_MEDIA_API_BASE=https://your-proxy-host` and rebuild, or
-- **Runtime (no rebuild):** in the browser console on the app,
-  `localStorage.setItem('mediaApiBase','https://your-proxy-host')` and reload.
-
-Once set, Live TV routes every stream through `/api/track/proxy` and YouTube
-becomes available.
+YouTube resolve needs `yt-dlp` on the PATH. Point the frontend at a local
+server from the browser console: `localStorage.setItem('mediaApiBase','http://localhost:8787')`.
 
 ## Deploy
 
-The frontend auto-deploys to Hostinger (static); this service needs a Node host.
-Any of these work — it's a plain Node 18+ app:
+`deploy/docker-compose.traefik.yml` is the production file (Hostinger VPS,
+behind the n8n template's Traefik). It runs two containers:
 
-- **Docker:** `docker build -t media-proxy . && docker run -p 8787:8787 media-proxy`
-- **Railway / Render / Fly.io:** point at `server/`, start command `npm start`.
-- **Hostinger VPS (one command):** SSH in, clone the repo, then
-  `sudo bash server/deploy/setup.sh` (installs Node 20 + pm2, starts the
-  service, writes `.env`). Front it with HTTPS using `server/deploy/nginx-media.conf`
-  + `certbot`, and point a subdomain (e.g. `api.driveplay.app`) at the VPS.
+- `media-proxy` — `node:22-slim`; clones this repo's `main` at start-up and runs `server/`.
+- `pot` — the bgutil PO-token provider yt-dlp uses for YouTube.
 
-Set `CORS_ORIGINS=https://driveplay.app` in production.
+To ship a backend change: push to `main`, then **recreate** the project (a
+restart keeps the old clone). A `Dockerfile` is also provided for hosts that
+build images.
 
-## Security & scope
+Configuration is by environment variable — see `.env.example`.
 
-- **SSRF-guarded:** only http(s); hosts resolving to private/loopback/link-local
-  IPs are refused (`src/security.js`).
-- The proxy moves requests to the **server's** IP. This fixes CORS for all
-  channels; broadcasters that geo-block by IP still need the server (or a
-  residential `via` proxy, a future addition) to sit in an allowed region.
-- YouTube extraction depends on `youtubei.js` + the `jintr` interpreter and is
-  best-effort — YouTube's player script changes frequently. **Search works
-  today**; stream *resolution* can break when YouTube ships a new player (the
-  endpoint then returns a clean 502 — bump `youtubei.js`/`jintr` to recover).
-  Live YouTube isn't wired yet (returns 409).
+## Limits worth knowing
+
+- **Geo-blocked channels.** Requests leave from this server's IP. Broadcasters
+  that only serve their own country answer 403; set `UPSTREAM_PROXY` to an
+  egress in that country and those hosts are retried through it automatically.
+- **YouTube from a datacenter IP.** YouTube sometimes answers "sign in to
+  confirm you're not a bot". The PO-token provider removes most of those; when
+  it isn't enough, supply cookies from a throwaway account (`YT_COOKIES_B64` in
+  the compose file). `/api/youtube/resolve` reports the reason as
+  `{ error, code }` with `code` one of `bot_check`, `restricted`,
+  `unavailable`, `timeout`, `extract_failed`.
+- **SSRF.** Only public http(s) hosts are fetched (`src/security.js`).

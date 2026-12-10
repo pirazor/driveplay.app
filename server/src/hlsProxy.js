@@ -1,51 +1,76 @@
-import { Readable } from 'node:stream';
+import { once } from 'node:events';
 import { config } from './config.js';
 import { assertSafeUrl, HttpError } from './security.js';
+import { upstreamFetch, abortOnClose } from './http.js';
+import { trimLivePlaylist } from './playlist.js';
 
 /**
  * HLS / live-TV proxy. Mirrors sefirox.com's `/api/track/proxy`:
- *   GET /api/track/proxy?url=<m3u8 or segment>&rewrite_m3u8=1
+ *   GET /api/track/proxy?url=<m3u8 or segment>[&tail=<seconds>]
  *
- * - For playlists (`rewrite_m3u8=1`): fetch, then rewrite every variant /
- *   segment / key URI to point back through this proxy. This is what defeats
- *   CORS and lets every channel play in the browser, not just CORS-enabled CDNs.
- * - For segments / keys: stream the bytes through with range support.
+ * - Playlists are fetched and every variant / segment / key / init-map URI is
+ *   rewritten to point back through this proxy. That defeats CORS (the in-car
+ *   player fetches and decodes segments itself, so it needs readable bytes) and
+ *   lets every channel play, not just CORS-enabled CDNs.
+ * - Segments / keys / init maps are streamed through with range support.
+ * - `tail=<seconds>` cuts live media playlists to their newest segments (see
+ *   playlist.js); on a master playlist it is passed on to the variants.
+ *
+ * Playlists are detected by content, not just by URL: plenty of broadcasters
+ * serve playlists from URLs that don't end in `.m3u8`.
  */
 
-const looksLikePlaylist = (u) => /\.m3u8(\?|$)/i.test(u);
+const looksLikePlaylist = (u) => /\.m3u8?(\?|#|&|$)/i.test(u);
+const PLAYLIST_MAGIC = '#EXTM3U';
+const EXPOSED = 'Content-Length, Content-Range, Accept-Ranges, Content-Type';
 
-function proxify(absUrl) {
-  const base = `/api/track/proxy?url=${encodeURIComponent(absUrl)}`;
-  return looksLikePlaylist(absUrl) ? `${base}&rewrite_m3u8=1` : base;
+function proxify(absUrl, suffix = '') {
+  return `/api/track/proxy?url=${encodeURIComponent(absUrl)}${suffix}`;
+}
+
+function resolveUri(uri, baseUrl) {
+  try {
+    const abs = new URL(uri, baseUrl);
+    if (abs.protocol !== 'http:' && abs.protocol !== 'https:') return null;
+    return abs.toString();
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Rewrite playlist URIs (relative or absolute) to proxied, root-relative URLs.
- * hls.js resolves these against the playlist URL, which is already on this
+ * Players resolve these against the playlist URL, which is already on this
  * proxy's origin — so nested playlists and segments all route back here.
  */
-export function rewritePlaylist(text, baseUrl) {
+export function rewritePlaylist(text, baseUrl, tail = 0) {
+  // In a master playlist every URI is another playlist: hand `tail` down to it.
+  const suffix = tail > 0 && text.includes('#EXT-X-STREAM-INF') ? `&tail=${tail}` : '';
   return text
     .split(/\r?\n/)
     .map((line) => {
-      if (line === '') return line;
-      if (line.startsWith('#')) {
-        // Rewrite URI="..." attributes (EXT-X-KEY, EXT-X-MEDIA, EXT-X-MAP, …).
-        return line.replace(/URI="([^"]+)"/g, (_m, uri) => {
-          const abs = new URL(uri, baseUrl).toString();
-          return `URI="${proxify(abs)}"`;
+      const trimmed = line.trim();
+      if (trimmed === '') return line;
+      if (trimmed.startsWith('#')) {
+        // URI="..." attributes (EXT-X-KEY, EXT-X-MEDIA, EXT-X-MAP, I-FRAME…).
+        return line.replace(/URI="([^"]+)"/g, (m, uri) => {
+          const abs = resolveUri(uri, baseUrl);
+          return abs ? `URI="${proxify(abs, suffix)}"` : m;
         });
       }
-      // A resource line (variant playlist or media segment).
-      const abs = new URL(line, baseUrl).toString();
-      return proxify(abs);
+      const abs = resolveUri(trimmed, baseUrl);
+      return abs ? proxify(abs, suffix) : line;
     })
     .join('\n');
 }
 
-function isPlaylistResponse(url, contentType) {
-  if (looksLikePlaylist(url)) return true;
-  return /mpegurl|vnd\.apple\.mpegurl/i.test(contentType ?? '');
+async function pump(reader, res) {
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!res.write(value)) await once(res, 'drain');
+  }
+  res.end();
 }
 
 export async function handleHlsProxy(req, res) {
@@ -53,35 +78,128 @@ export async function handleHlsProxy(req, res) {
   if (typeof raw !== 'string' || !raw) throw new HttpError(400, 'Missing url');
   const target = await assertSafeUrl(raw);
 
-  const headers = { 'User-Agent': config.upstreamUserAgent, Accept: '*/*' };
-  if (req.headers.range) headers.Range = req.headers.range;
+  // Playlists are always fetched whole (they get rewritten); only media bytes are ranged.
+  const headers = {};
+  if (req.headers.range && !looksLikePlaylist(target.toString())) headers.Range = req.headers.range;
 
-  const upstream = await fetch(target.toString(), { headers, redirect: 'follow' });
+  const upstream = await upstreamFetch(target.toString(), {
+    headers,
+    signal: abortOnClose(res),
+    region: req.query.via === 'region',
+  });
 
-  const contentType = upstream.headers.get('content-type') ?? '';
-  const wantsRewrite = req.query.rewrite_m3u8 === '1';
+  res.set('Access-Control-Expose-Headers', EXPOSED);
 
-  if (wantsRewrite && isPlaylistResponse(target.toString(), contentType)) {
-    const text = await upstream.text();
-    // Resolve relatives against the *final* URL after redirects.
-    const baseUrl = upstream.url || target.toString();
-    res.status(upstream.status);
-    res.set('Content-Type', 'application/vnd.apple.mpegurl');
-    res.set('Cache-Control', `public, max-age=${config.playlistCacheSeconds}`);
-    res.send(rewritePlaylist(text, baseUrl));
+  if (!upstream.ok && upstream.status !== 206) {
+    upstream.body?.cancel().catch(() => {});
+    res.status(upstream.status).json({ error: `Upstream responded ${upstream.status}` });
     return;
   }
 
-  // Binary passthrough (segments, keys, init maps).
+  const finalUrl = upstream.url || target.toString();
+  const contentType = upstream.headers.get('content-type') ?? '';
+  const tail = Math.min(Math.max(Number(req.query.tail) || 0, 0), 600);
+  const sendPlaylist = (text) => {
+    const trimmed = tail > 0 ? trimLivePlaylist(text, tail) : text;
+    const body = Buffer.from(rewritePlaylist(trimmed, finalUrl, tail), 'utf8');
+    res.set('Content-Type', 'application/vnd.apple.mpegurl');
+    res.set('Cache-Control', `public, max-age=${config.playlistCacheSeconds}`);
+    res.set('Accept-Ranges', 'bytes');
+    // The in-page demuxer reads everything with Range requests, playlists included.
+    const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (m && Number(m[1]) < body.length) {
+      const start = Number(m[1]);
+      const end = m[2] === '' ? body.length - 1 : Math.min(Number(m[2]), body.length - 1);
+      res.status(206);
+      res.set('Content-Range', `bytes ${start}-${end}/${body.length}`);
+      res.end(body.subarray(start, end + 1));
+      return;
+    }
+    res.status(200).end(body);
+  };
+
+  if (/mpegurl/i.test(contentType) || looksLikePlaylist(finalUrl)) {
+    const text = await upstream.text();
+    if (text.trimStart().startsWith(PLAYLIST_MAGIC)) return sendPlaylist(text);
+    res.status(upstream.status).type(contentType || 'text/plain').send(text);
+    return;
+  }
+
+  // Binary passthrough (segments, keys, init maps) — but sniff the first chunk
+  // for a playlist served under a non-playlist URL / content type.
+  const reader = upstream.body?.getReader();
+  if (!reader) {
+    res.status(upstream.status).end();
+    return;
+  }
+  const first = await reader.read();
+  const head = first.value ? Buffer.from(first.value) : Buffer.alloc(0);
+
+  if (upstream.status === 200 && head.subarray(0, 64).toString('latin1').trimStart().startsWith(PLAYLIST_MAGIC)) {
+    const chunks = [head];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(Buffer.from(value));
+    }
+    return sendPlaylist(Buffer.concat(chunks).toString('utf8'));
+  }
+
   res.status(upstream.status);
   for (const h of ['content-type', 'content-length', 'accept-ranges', 'content-range']) {
     const v = upstream.headers.get(h);
     if (v) res.set(h, v);
   }
-  res.set('Cache-Control', 'public, max-age=15');
-  if (upstream.body) {
-    Readable.fromWeb(upstream.body).pipe(res);
-  } else {
+  res.set('Cache-Control', 'public, max-age=30');
+  if (head.length) res.write(head);
+  if (first.done) {
     res.end();
+    return;
   }
+  try {
+    await pump(reader, res);
+  } catch {
+    res.destroy();
+  }
+}
+
+/**
+ * Health-probe a stream the way a player would: playlist → (variant) → first
+ * bytes of a media segment. Returns 'up' or a short failure reason.
+ */
+export async function probeStream(url, timeoutMs = 9000) {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let current = url;
+  for (let depth = 0; depth < 3; depth++) {
+    await assertSafeUrl(current);
+    const res = await upstreamFetch(current, { signal, headers: depth === 2 ? { Range: 'bytes=0-2047' } : {} });
+    if (!res.ok && res.status !== 206) {
+      res.body?.cancel().catch(() => {});
+      return `http-${res.status}`;
+    }
+    const reader = res.body?.getReader();
+    if (!reader) return 'empty';
+    const { value } = await reader.read();
+    const head = value ? Buffer.from(value) : Buffer.alloc(0);
+    if (!head.subarray(0, 64).toString('latin1').trimStart().startsWith(PLAYLIST_MAGIC)) {
+      reader.cancel().catch(() => {});
+      return head.length > 0 ? 'up' : 'empty';
+    }
+    const chunks = [head];
+    for (;;) {
+      const { done, value: v } = await reader.read();
+      if (done) break;
+      chunks.push(Buffer.from(v));
+    }
+    const base = res.url || current;
+    const lines = Buffer.concat(chunks).toString('utf8').split(/\r?\n/).map((l) => l.trim());
+    // Master playlist: follow the first variant. Media playlist: newest segment.
+    const uris = lines.filter((l) => l && !l.startsWith('#'));
+    if (uris.length === 0) return 'no-segments';
+    const isMaster = lines.some((l) => l.startsWith('#EXT-X-STREAM-INF'));
+    const next = resolveUri(isMaster ? uris[0] : uris[uris.length - 1], base);
+    if (!next) return 'bad-uri';
+    current = next;
+  }
+  return 'up';
 }

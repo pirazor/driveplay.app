@@ -1,43 +1,92 @@
-# Run the media proxy alongside an existing n8n + Traefik stack
-# (e.g. Hostinger's one-click n8n VPS template).
+# DrivePlay media proxy behind an existing Traefik (e.g. Hostinger's one-click
+# n8n VPS template). This is the file deployed as the `driveplay-proxy` Docker
+# project on the VPS.
 #
-# Recommended: paste the `media-proxy` service below into the SAME
-# docker-compose.yml that already runs n8n + Traefik, so it joins Traefik's
-# network automatically. Then:
+# It does not build an image: the container clones this repo's `main` branch at
+# start-up and runs `server/` from it. To ship a backend change, push to `main`
+# and recreate the project (a plain restart keeps the old code).
 #
-#     docker compose up -d media-proxy
-#
-# IMPORTANT — match these to your existing n8n service's labels:
-#   • the certresolver name  (Hostinger template usually: mytlschallenge)
-#   • the entrypoint name     (usually: websecure)
-#   • the Traefik network     (if your compose uses an explicit/external one)
-#
-# And add a DNS A record  api.driveplay.app -> YOUR_VPS_IP  before starting,
-# so Traefik can obtain the TLS certificate.
+# Match these to your Traefik:
+#   - the certresolver name   (Hostinger n8n template: mytlschallenge)
+#   - the entrypoint names    (web, websecure)
+#   - the Traefik network     (Hostinger n8n template: n8n_default)
+#   - the Host(...) rule and a DNS record pointing at the VPS
 
 services:
   media-proxy:
-    # Builds straight from the repo's server/ folder — no manual clone needed.
-    build: https://github.com/pirazor/driveplay.app.git#main:server
+    # Node 22+ is also the JavaScript runtime yt-dlp needs for YouTube.
+    image: node:22-slim
     container_name: driveplay-media-proxy
     restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      - pot
     environment:
       - PORT=8787
-      - CORS_ORIGINS=https://driveplay.app
+      - CORS_ORIGINS=*
       - YOUTUBE_ENABLED=true
       - PLAYLIST_CACHE_SECONDS=2
+      - CHANNEL_CHECK_MINUTES=10
+      # PO-token provider (the `pot` service below).
+      - YT_POT_BASE_URL=http://pot:4416
+      # Optional: base64 of a Netscape cookies.txt from a throwaway Google
+      # account, for when YouTube demands a sign-in from this IP. Treat it like
+      # a password; clear it and recreate the project to remove it.
+      - YT_COOKIES_B64=
+      # Optional: http://user:pass@host:port — used only for hosts that refuse
+      # this server's IP (geo-blocked broadcasters).
+      - UPSTREAM_PROXY=
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        export DEBIAN_FRONTEND=noninteractive
+        echo ">>> installing git + yt-dlp"
+        apt-get update -qq
+        apt-get install -y -qq --no-install-recommends git ca-certificates wget >/dev/null
+        wget -q -O /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux
+        chmod +x /usr/local/bin/yt-dlp
+        mkdir -p /etc/yt-dlp/plugins
+        wget -q -O /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/latest/download/bgutil-ytdlp-pot-provider.zip || echo ">>> PO-token plugin download failed (continuing without it)"
+        if [ ! -f /app/src/index.js ]; then
+          echo ">>> cloning driveplay server from GitHub main"
+          git clone --depth 1 -b main https://github.com/pirazor/driveplay.app.git /tmp/repo
+          cp -r /tmp/repo/server/. /app/
+          rm -rf /tmp/repo
+        fi
+        if [ -n "$$YT_COOKIES_B64" ]; then
+          echo "$$YT_COOKIES_B64" | base64 -d > /app/cookies.txt
+          echo ">>> cookies installed"
+        else
+          echo ">>> no cookies provided (YouTube will use anonymous extraction)"
+        fi
+        echo ">>> npm install"
+        npm install --omit=dev
+        echo ">>> yt-dlp version:" && yt-dlp --version
+        echo ">>> starting media-proxy"
+        node src/index.js
+    networks:
+      - n8n_default
+      - internal
     labels:
       - traefik.enable=true
-      - traefik.http.routers.media.rule=Host(`api.driveplay.app`)
-      - traefik.http.routers.media.entrypoints=websecure
+      - traefik.docker.network=n8n_default
+      - traefik.http.routers.media.rule=Host(`media.srv1473374.hstgr.cloud`)
+      - traefik.http.routers.media.entrypoints=web,websecure
       - traefik.http.routers.media.tls=true
-      # 👇 change to match your n8n service's certresolver
       - traefik.http.routers.media.tls.certresolver=mytlschallenge
       - traefik.http.services.media.loadbalancer.server.port=8787
-    # If your Traefik uses an explicit/external network, uncomment and set it:
-    # networks:
-    #   - your_traefik_network
 
-# networks:
-#   your_traefik_network:
-#     external: true
+  # Generates YouTube proof-of-origin tokens for yt-dlp. Not exposed publicly.
+  pot:
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    container_name: driveplay-pot
+    restart: unless-stopped
+    networks:
+      - internal
+
+networks:
+  n8n_default:
+    external: true
+  internal:

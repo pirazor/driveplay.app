@@ -1,0 +1,527 @@
+[
+ {
+  "id": "trt-1",
+  "name": "TRT 1",
+  "group": "National",
+  "url": "https://tv-trt1.medya.trt.com.tr/master.m3u8",
+  "logo": "https://sefirox.com/images/logos/TRT1.png"
+ },
+ {
+  "id": "tv8",
+  "name": "TV8",
+  "group": "National",
+  "url": "https://rkhubpaomb.turknet.ercdn.net/fwjkgpasof/tv8/tv8.m3u8",
+  "logo": "https://sefirox.com/images/logos/TV8.png"
+ },
+ {
+  "id": "show-tv",
+  "name": "SHOW TV",
+  "group": "National",
+  "url": "https://rmtftbjlne.turknet.ercdn.net/bpeytmnqyp/showtv/showtv.m3u8",
+  "logo": "https://sefirox.com/images/logos/SHOWTV.png"
+ },
+ {
+  "id": "atv",
+  "name": "ATV",
+  "group": "National",
+  "url": "https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/atv/atv.m3u8",
+  "logo": "https://sefirox.com/images/logos/ATV.png"
+ },
+ {
+  "id": "kanald",
+  "name": "KANALD",
+  "group": "National",
+  "url": "https://ackaxsqacw.turknet.ercdn.net/ozfkfbbjba/kanald/kanald.m3u8",
+  "logo": "https://sefirox.com/images/logos/KANALD.png"
+ },
+ {
+  "id": "star-tv",
+  "name": "STAR TV",
+  "group": "National",
+  "url": "https://dogus.daioncdn.net/startv/startv.m3u8?ce=3&app=1740db13-3ee9-4858-8d2c-b1a9cfaa3718",
+  "logo": "https://sefirox.com/images/logos/STARTV.png"
+ },
+ {
+  "id": "ntv",
+  "name": "NTV",
+  "group": "News",
+  "url": "https://dogus.daioncdn.net/ntv/ntv_720p.m3u8?&sid=89u6b6yru4yz&app=7c4bb802-0c41-409e-8cd2-799984995694&ce=2",
+  "logo": "https://sefirox.com/images/logos/NTV.png"
+ },
+ {
+  "id": "tv360",
+  "name": "TV360",
+  "group": "National",
+  "url": "https://turkmedya-live.ercdn.net/tv360/tv360.m3u8",
+  "logo": "https://cdn.technettv.com/channel/20637/logo_256_1699962172.png"
+ },
+ {
+  "id": "tv-100",
+  "name": "TV 100",
+  "group": "News",
+  "url": "https://ensonhaber-live.ercdn.net/tv100/tv100.m3u8",
+  "logo": "https://play-lh.googleusercontent.com/Ldqelic-EjWd9q6TQF1nDI6H2F_r1dLs6ihSIRue-pptYuunsh8bzNHJOidGOZUauyBcowTHofqD_51FrXSH5wc"
+ },
+ {
+  "id": "now",
+  "name": "NOW",
+  "group": "National",
+  "url": "https://uycyyuuzyh.turknet.ercdn.net/nphindgytw/nowtv/nowtv.m3u8",
+  "logo": "https://sefirox.com/images/logos/NOW.png"
+ },
+ {
+  "id": "cnbc-e",
+  "name": "CNBC E",
+  "group": "News",
+  "url": "https://hnpsechtsc.turknet.ercdn.net/xpnvudnlsv/cnbc-e/cnbc-e.m3u8",
+  "logo": "https://sefirox.com/images/logos/CNBCE.png"
+ },
+ {
+  "id": "tv2",
+  "name": "TV2",
+  "group": "National",
+  "url": "https://ackaxsqacw.turknet.ercdn.net/ozfkfbbjba/teve2/teve2.m3u8",
+  "logo": "https://sefirox.com/images/logos/TV2.png"
+ },
+ {
+  "id": "trt-haber",
+  "name": "TRT HABER",
+  "group": "News",
+  "url": "https://tv-trthaber.medya.trt.com.tr/master.m3u8",
+  "logo": "https://sefirox.com/images/logos/TRTHABER.png"
+ },
+ {
+  "id": "halktv",
+  "name": "HALKTV",
+  "group": "News",
+  "url": "https://halktv-live.daioncdn.net/halktv/halktv.m3u8",
+  "logo": "https://sefirox.com/images/logos/HALKTV.png"
+ },
+ {
+  "id": "bloomberg-ht",
+  "name": "BLOOMBERG HT",
+  "group": "News",
+  "url": "https://tv.ensonhaber.com/bloomberght/bloomberght.m3u8",
+  "logo": "https://sefirox.com/images/logos/BLOOMBERGHT.png"
+ },
+ {
+  "id": "benguturk",
+  "name": "BENGÜTÜRK",
+  "group": "News",
+  "url": "https://tv.ensonhaber.com/benguturk/benguturk.m3u8",
+  "logo": "https://sefirox.com/images/logos/BENGUTURK.png"
+ },
+ {
+  "id": "haber-global",
+  "name": "HABER GLOBAL",
+  "group": "News",
+  "url": "https://ensonhaber-live.ercdn.net/haberglobal/haberglobal.m3u8",
+  "logo": "https://sefirox.com/images/logos/HABERGLOBAL.png"
+ },
+ {
+  "id": "haberturk",
+  "name": "HABERTÜRK",
+  "group": "News",
+  "url": "https://tv.ensonhaber.com/haberturk/haberturk.m3u8",
+  "logo": "https://sefirox.com/images/logos/HABERTURK.png"
+ },
+ {
+  "id": "tgrt-haber",
+  "name": "TGRT HABER",
+  "group": "News",
+  "url": "https://canli.tgrthaber.com/tgrt.m3u8",
+  "logo": "https://sefirox.com/images/logos/TGRTHABER.png"
+ },
+ {
+  "id": "tele-1",
+  "name": "TELE 1",
+  "group": "News",
+  "url": "https://tele1-live.ercdn.net/tele1/tele1.m3u8",
+  "logo": "https://sefirox.com/images/logos/TELE1.png"
+ },
+ {
+  "id": "beyaz-tv",
+  "name": "BEYAZ TV",
+  "group": "National",
+  "url": "https://beyaztv-live.daioncdn.net/beyaztv/beyaztv.m3u8",
+  "logo": "https://sefirox.com/images/logos/BEYAZTV.png"
+ },
+ {
+  "id": "24",
+  "name": "24",
+  "group": "News",
+  "url": "https://turkmedya-live.ercdn.net/tv24/tv24.m3u8",
+  "logo": "https://sefirox.com/images/logos/24.png"
+ },
+ {
+  "id": "kanal-7",
+  "name": "KANAL 7",
+  "group": "National",
+  "url": "https://kanal7-live.daioncdn.net/kanal7/kanal7.m3u8",
+  "logo": "https://sefirox.com/images/logos/KANAL7.png"
+ },
+ {
+  "id": "a2",
+  "name": "A2",
+  "group": "National",
+  "url": "https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/a2tv/a2tv.m3u8",
+  "logo": "https://sefirox.com/images/logos/A2.png"
+ },
+ {
+  "id": "trt-cocuk",
+  "name": "TRT ÇOCUK",
+  "group": "Kids",
+  "url": "https://tv-trtcocuk.medya.trt.com.tr/master.m3u8",
+  "logo": "https://sefirox.com/images/logos/TRTCOCUK.png"
+ },
+ {
+  "id": "minika-go",
+  "name": "MİNİKA GO",
+  "group": "Kids",
+  "url": "https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/minikago/minikago.m3u8",
+  "logo": "https://sefirox.com/images/logos/MINIKAGO.png"
+ },
+ {
+  "id": "trt-belgesel",
+  "name": "TRT BELGESEL",
+  "group": "Documentary",
+  "url": "https://tv-trtbelgesel.medya.trt.com.tr/master.m3u8",
+  "logo": "https://sefirox.com/images/logos/TRTBELGESEL.png"
+ },
+ {
+  "id": "minika-go-cocuk",
+  "name": "MINIKA GO ÇOCUK",
+  "group": "Kids",
+  "url": "https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/minikago_cocuk/minikago_cocuk.m3u8",
+  "logo": "https://sefirox.com/images/logos/MINIKAGO.png"
+ },
+ {
+  "id": "trtspor",
+  "name": "TRTSPOR",
+  "group": "Sports",
+  "url": "https://tv-trtspor1.medya.trt.com.tr/master.m3u8",
+  "logo": "https://sefirox.com/images/logos/TRTSPOR.png"
+ },
+ {
+  "id": "trt-spor-yildiz",
+  "name": "TRT SPOR YILDIZ",
+  "group": "Sports",
+  "url": "https://tv-trtspor2.medya.trt.com.tr/master.m3u8",
+  "logo": "https://sefirox.com/images/logos/TRTSPORYILDIZ.png"
+ },
+ {
+  "id": "ht-spor",
+  "name": "HT SPOR",
+  "group": "Sports",
+  "url": "https://ciner.daioncdn.net/ht-spor/ht-spor.m3u8?app=web&ppid=675956db19f9bb686edda21d15d911e8&dfp_paln=AQzzBGQEBm1BO0E2iVe9tLfcsqJ3gAOMJ63P8Ch",
+  "logo": "https://sefirox.com/images/logos/HTSPOR.png"
+ },
+ {
+  "id": "aspor",
+  "name": "ASPOR",
+  "group": "Sports",
+  "url": "https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/aspor/aspor.m3u8",
+  "logo": "https://sefirox.com/images/logos/ASPOR.png"
+ },
+ {
+  "id": "dream-turk",
+  "name": "DREAM TURK",
+  "group": "Music",
+  "url": "https://live.duhnet.tv/S2/HLS_LIVE/dreamturknp/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/DREAMTURK.png"
+ },
+ {
+  "id": "trt-muzik",
+  "name": "TRT MÜZİK",
+  "group": "Music",
+  "url": "https://tv-trtmuzik.medya.trt.com.tr/master.m3u8",
+  "logo": "https://sefirox.com/images/logos/TRTMUZIK.png"
+ },
+ {
+  "id": "kral-pop-tv",
+  "name": "KRAL POP TV",
+  "group": "Music",
+  "url": "https://dogus.daioncdn.net/kralpoptv/kralpoptv.m3u8?app=f38a38b4-ce55-4040-8676-9826937d6128",
+  "logo": "https://sefirox.com/images/logos/KRALPOPTV.png"
+ },
+ {
+  "id": "number-1",
+  "name": "NUMBER 1",
+  "group": "Music",
+  "url": "https://b01c02nl.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/broadcast_5c9e17cd59e8b.smil/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/NUMBER1.png"
+ },
+ {
+  "id": "number-1-turk",
+  "name": "NUMBER 1 TURK",
+  "group": "Music",
+  "url": "https://b01c02nl.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/broadcast_5c9e187770143.smil/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/NUMBER1TURK.png"
+ },
+ {
+  "id": "number-1-love",
+  "name": "NUMBER 1 LOVE",
+  "group": "Music",
+  "url": "https://b01c02nl.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/u_stream_5c9e18f9cea15_1/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/NUMBER1LOVE.png"
+ },
+ {
+  "id": "number-1-rap",
+  "name": "NUMBER 1 RAP",
+  "group": "Music",
+  "url": "https://b01c02nl.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/u_stream_5c9e198784bdc_1/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/NUMBER1RAP.png"
+ },
+ {
+  "id": "number-1-dance",
+  "name": "NUMBER 1 DANCE",
+  "group": "Music",
+  "url": "https://b01c02nl.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/u_stream_5c9e2aa8acf44_1/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/NUMBER1DANCE.png"
+ },
+ {
+  "id": "powerturk-tv",
+  "name": "POWERTURK TV",
+  "group": "Music",
+  "url": "https://live.artidijitalmedya.com/artidijital_powerturktv/powerturktv/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/POWERTURKTV.png"
+ },
+ {
+  "id": "power-tv",
+  "name": "POWER TV",
+  "group": "Music",
+  "url": "https://live.artidijitalmedya.com/artidijital_powertv/powertv/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/POWERTV.png"
+ },
+ {
+  "id": "powerturk-dance",
+  "name": "POWERTURK DANCE",
+  "group": "Music",
+  "url": "https://listen.powerapp.com.tr/dance/dance.smil/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/POWERTURKDANCE.png"
+ },
+ {
+  "id": "powerturk-slow",
+  "name": "POWERTURK SLOW",
+  "group": "Music",
+  "url": "https://livetv.powerapp.com.tr/pturkslow/slow.smil/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/POWERTURKSLOW.png"
+ },
+ {
+  "id": "powerturk-akustik",
+  "name": "POWERTURK AKUSTİK",
+  "group": "Music",
+  "url": "https://listen.powerapp.com.tr/pturkakustik/akustik.smil/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/POWERTURKAKUSTIK.png"
+ },
+ {
+  "id": "powerturk-taptaze",
+  "name": "POWERTURK TAPTAZE",
+  "group": "Music",
+  "url": "https://livetv.powerapp.com.tr/pturktaptaze/taptaze.smil/playlist.m3u8",
+  "logo": "https://sefirox.com/images/logos/POWERTURKTAPTAZE.png"
+ },
+ {
+  "id": "bbc-news",
+  "name": "BBC NEWS",
+  "group": "International",
+  "url": "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a2/BBC_News_2022_%28Alt%29.svg/250px-BBC_News_2022_%28Alt%29.svg.png"
+ },
+ {
+  "id": "dw-english",
+  "name": "DW English",
+  "group": "International",
+  "url": "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8",
+  "logo": "https://play-lh.googleusercontent.com/f0ik_xfWWkMGzpql272IeF5LGc2lr5TCR_x1vJK_5dg_3UD6qGrNJDndRqaLVkmCWaXj-qlkrNYT8-l1GgHYlQ"
+ },
+ {
+  "id": "abc-news",
+  "name": "ABC News",
+  "group": "International",
+  "url": "https://aegis-cloudfront-1.tubi.video/d6cbb0de-68e4-4f3b-82f9-bf5d526e0bde/index_1.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/4/48/Abc-news-logo.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail_unscaled&_=20220106043841"
+ },
+ {
+  "id": "fox-sports",
+  "name": "FOX Sports",
+  "group": "International",
+  "url": "https://d1jzu95oc8fgt3.cloudfront.net/FOX_Sports.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ee/Fox_Sports_wordmark_logo.svg/1920px-Fox_Sports_wordmark_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+ },
+ {
+  "id": "nbc-sports-now",
+  "name": "NBC Sports Now",
+  "group": "International",
+  "url": "https://d1m1xk35ma8qfl.cloudfront.net/master_4.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/08/NBC_Sports_2023.svg/250px-NBC_Sports_2023.svg.png?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+ },
+ {
+  "id": "nbc-news",
+  "name": "NBC NEWS",
+  "group": "International",
+  "url": "https://aegis-cloudfront-1.tubi.video/605fb6ea-f89c-451a-873c-030cb726b493/master.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f0/NBC_News_%282023%29.svg/1280px-NBC_News_%282023%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+ },
+ {
+  "id": "cbs-news",
+  "name": "CBS NEWS",
+  "group": "International",
+  "url": "https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8",
+  "logo": "https://images.seeklogo.com/logo-png/20/1/cbs-news-logo-png_seeklogo-206703.png"
+ },
+ {
+  "id": "ems-tv-lingen",
+  "name": "ems TV Lingen",
+  "group": "International",
+  "url": "https://h058.video-stream-hosting.de/ev1tv-live/_definst_/mp4:stream1.stream/playlist.m3u8",
+  "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQll_d2bZm9GimE2ir02CdxtZmozsjArhFrlhooV2ZKbYqn-Oa4g1C0ybc&s=10"
+ },
+ {
+  "id": "bbc-top-gear-germany",
+  "name": "BBC Top Gear Germany",
+  "group": "International",
+  "url": "https://amg00793-amg00793c44-rakuten-de-5538.playouts.now.amagi.tv/playlist.m3u8",
+  "logo": "https://www.topgear.com/sites/default/files/2023/11/tglogo.jpg?w=976&h=549"
+ },
+ {
+  "id": "etb1",
+  "name": "ETB1",
+  "group": "International",
+  "url": "https://multimedia.eitb.eus/live-content/etb1hd-hls/bitrate_4.m3u8",
+  "logo": "https://i.imgur.com/VBVu2bu.png"
+ },
+ {
+  "id": "omroep-west",
+  "name": "Omroep West",
+  "group": "International",
+  "url": "https://d1axml5ozykh3g.cloudfront.net/live/omroepwest/tv/index.m3u8",
+  "logo": "https://i.imgur.com/aax1HPH.png"
+ },
+ {
+  "id": "rtv-rijnmond",
+  "name": "RTV Rijnmond",
+  "group": "International",
+  "url": "https://dcur8bjarl5c2.cloudfront.net/live/rijnmond/tv/index.m3u8",
+  "logo": "https://i.imgur.com/TNhUVEm.png"
+ },
+ {
+  "id": "omroep-gelderland",
+  "name": "Omroep Gelderland",
+  "group": "International",
+  "url": "https://d2od87akyl46nm.cloudfront.net/live/omroepgelderland/tvgelderland-hls/index.m3u8",
+  "logo": "https://i.imgur.com/TPlyvUQ.png"
+ },
+ {
+  "id": "rtv-oost",
+  "name": "RTV Oost",
+  "group": "International",
+  "url": "https://d34cg2bnc08ruf.cloudfront.net/live/rtvoost/tv/index.m3u8",
+  "logo": "https://i.imgur.com/8ropV29.png"
+ },
+ {
+  "id": "rtv-noord",
+  "name": "RTV Noord",
+  "group": "International",
+  "url": "https://media.rtvnoord.nl/live/rtvnoord/tv/playlist.m3u8",
+  "logo": "https://i.imgur.com/pO5Mexa.png"
+ },
+ {
+  "id": "arte-austria",
+  "name": "ARTE AUSTRIA",
+  "group": "International",
+  "url": "https://dash4.antik.sk/live/test_arte_avc_25p/playlist.m3u8",
+  "logo": "https://i.imgur.com/ecXMjNl.png"
+ },
+ {
+  "id": "omrop-fryslan",
+  "name": "Omrop Fryslân",
+  "group": "International",
+  "url": "https://d3pvma9xb2775h.cloudfront.net/live/omropfryslan/f8f68bd5/playlist.m3u8",
+  "logo": "https://i.imgur.com/0VKJLAK.png"
+ },
+ {
+  "id": "tvi",
+  "name": "TVI",
+  "group": "International",
+  "url": "https://raw.githubusercontent.com/thomraider12/canaistvpt/main/m3u8s/tvi.m3u8",
+  "logo": "https://i.imgur.com/H8Tgl7m.png"
+ },
+ {
+  "id": "tagesschau24",
+  "name": "tagesschau24",
+  "group": "International",
+  "url": "https://tagesschau.akamaized.net/hls/live/2020115/tagesschau/tagesschau_1/master.m3u8",
+  "logo": "https://www.designtagebuch.de/wp-content/uploads/2012/05/tagesschau24-logo-blau.jpg"
+ },
+ {
+  "id": "rtl-bel",
+  "name": "RTL-BEL",
+  "group": "International",
+  "url": "https://bel-live-hls.akamaized.net/hls/live/2038650/BEL-Live-HLS/master.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/fr/thumb/9/9d/Bel-rtl-2023.svg/langfr-250px-Bel-rtl-2023.svg.png"
+ },
+ {
+  "id": "pbs-kids",
+  "name": "PBS KIDS",
+  "group": "International",
+  "url": "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8",
+  "logo": "https://i.imgur.com/q4cUQKW.png"
+ },
+ {
+  "id": "citynews-toronto",
+  "name": "CITYNEWS TORONTO",
+  "group": "International",
+  "url": "https://citynewsregional.akamaized.net/hls/live/1024052/Regional_Live_7/master.m3u8",
+  "logo": "https://m.media-amazon.com/images/I/51Icdznow+L.png"
+ },
+ {
+  "id": "nh-niews",
+  "name": "NH Niews",
+  "group": "International",
+  "url": "https://takeoff.jetstre.am/?account=nhnieuws&file=live&output=playlist.m3u8&protocol=https&service=wowza&type=live",
+  "logo": "https://i.imgur.com/SPkK4md.png"
+ },
+ {
+  "id": "history",
+  "name": "HISTORY",
+  "group": "International",
+  "url": "http://206.212.244.63/91/index.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/f/f5/History_Logo.svg"
+ },
+ {
+  "id": "w24",
+  "name": "W24",
+  "group": "International",
+  "url": "https://ms01.w24.at/W24/smil:liveevent.smil/playlist.m3u8",
+  "logo": "https://i.imgur.com/PGb4wYw.png"
+ },
+ {
+  "id": "r9",
+  "name": "R9",
+  "group": "International",
+  "url": "https://ms01.w24.at/R9/smil:liveeventR9.smil/playlist.m3u8",
+  "logo": "https://i.imgur.com/2fxVYsL.jpg"
+ },
+ {
+  "id": "bx1",
+  "name": "BX1",
+  "group": "International",
+  "url": "https://59959724487e3.streamlock.net/stream/live/playlist.m3u8",
+  "logo": "https://i.imgur.com/YjKqWru.png"
+ },
+ {
+  "id": "sr",
+  "name": "SR",
+  "group": "International",
+  "url": "https://srfs.akamaized.net/hls/live/689649/srfsgeo/index.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/SR_Fernsehen_Logo_2023.svg/960px-SR_Fernsehen_Logo_2023.svg.png"
+ },
+ {
+  "id": "augsburg-tv",
+  "name": "AUGSBURG TV",
+  "group": "International",
+  "url": "https://stream02.welocal.stream/stream/fhd-augsburgtv_104951/ngrp:stream_all/playlist.m3u8",
+  "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f8/Augsburg_TV_Logo_2021.svg/330px-Augsburg_TV_Logo_2021.svg.png?utm_source=de.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+ }
+]

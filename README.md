@@ -1,37 +1,48 @@
 # DrivePlay
 
 In-car media streaming — **Live TV + YouTube** for passengers, built for Tesla
-and other infotainment browsers. Minimalist, large-font, low-distraction UI.
+and other infotainment browsers.
 
-- **Frontend:** Vite + React + TypeScript + Tailwind (static, deploys anywhere).
-- **Backend:** `server/` — a Node media proxy (Live TV HLS proxy + YouTube),
-  deployable on a VPS. See [`server/README.md`](server/README.md).
+- **Frontend:** Vite + React + TypeScript + Tailwind, static.
+- **Backend:** `server/` — a Node media proxy (HLS proxy, channel health,
+  YouTube). See [`server/README.md`](server/README.md).
 
-> Safety guardrails (passenger confirmation, in-motion gating) are intentionally
-> deferred until the UI is finalized. The building blocks (`HoldToConfirmButton`,
-> `SafetyContext`, `useVehicleMotion`) remain in the tree for that phase.
+## How playback works in the car
 
-## Routes
+A car browser restricts the `<video>` element, so the default player does not
+use one. Like sefirox.com's unified player, it downloads the stream itself and
+draws it:
 
 ```
-/           Home      – hero + featured live channels
-/live       Live TV   – free-to-air channels (TRT + international public TV)
-/youtube    YouTube   – search + play (needs the backend)
-/settings   Settings  – backend status, scope notes
+proxy ──► hlsLoader ──► mediabunny demux ──► WebCodecs ──► <canvas>
+          (read-ahead)                   └─► Web Audio ──► speakers
 ```
 
-## Player architecture (mirrors sefirox.com)
+| File (`src/player`) | Role |
+|---------------------|------|
+| `CanvasEngine.ts` | The in-car engine: decode to canvas, Web Audio clock as master, freeze-and-resume buffering, self-healing restarts, adaptive quality |
+| `hlsLoader.ts` | The demuxer's `fetch`: downloads each segment once, keeps ~20 s ahead of the decoder, polls live playlists, measures network speed |
+| `hlsPlaylist.ts` | Master-playlist reading, variant choice, live-playlist trimming |
+| `HlsEngine.ts` | Compatibility engine: hls.js / native `<video>` |
+| `MediaPlayer.tsx` | Player UI: resolves the item, runs the engine, touch controls, channel zapping, media keys |
+| `proxyClient.ts` | Backend API client |
 
-One `PlaybackEngine` interface, three interchangeable engines (`src/player`):
+Live channels start in about a second: the app reads the master playlist,
+picks one variant for the display profile and measured network speed, and asks
+the proxy for only the newest segments of the live playlist.
 
-| Engine | Library | Surface | Used for |
-|--------|---------|---------|----------|
-| `HlsEngine` | hls.js | `<video>` | Live TV (works today) |
-| `JSMpegEngine` | JSMpeg (CDN) | `<canvas>` | Low-latency MPEG1-TS WebSocket relay |
-| `WebCodecsEngine` | mediabunny | `<canvas>` + Web Audio | YouTube (decode to canvas) |
+## Screens
 
-No-interruption tricks (`src/player/MediaPlayer.tsx`): one-time gesture unlock
-for audio autoplay, resume on `visibilitychange`/`focus`, hls.js auto-recovery.
+```
+/           Live TV   – channel grid, groups, favourites, recents
+/youtube    YouTube   – search, suggestions, one-tap topics, watch-again
+/settings   Settings  – display profile, max quality, player, server status
+```
+
+The layout is sized for Tesla's half-height browser window (roughly 800–1200 ×
+330–460 CSS px): a slim icon rail, no header, rem-based tiles on a fluid root
+font size. Every control is a `Pressable` (fires on `touchend`, suppresses the
+ghost click).
 
 ## Develop
 
@@ -40,26 +51,24 @@ npm install
 npm run dev          # http://localhost:5173
 npm run build        # -> dist/
 npm run typecheck
+npm run lint
 ```
+
+The app talks to the production backend by default. To use another one, set
+`VITE_MEDIA_API_BASE` at build time or, at runtime,
+`localStorage.setItem('mediaApiBase','http://localhost:8787')`.
 
 ## Deploy
 
-**Frontend** (static) — build and serve `dist/` anywhere. On Hostinger/Apache,
-`public/.htaccess` provides the SPA fallback so deep links resolve. Point the
-domain (e.g. `driveplay.app`) at it; for git auto-deploy use build command
-`npm run build`, publish dir `dist`.
+**Frontend** — build and serve `dist/`. `public/.htaccess` provides the SPA
+fallback on Apache hosts.
 
-**Backend** — deploy `server/` on a VPS (Docker / pm2 / alongside n8n via
-Traefik). Then connect the app to it via either:
+**Backend** — `server/deploy/docker-compose.traefik.yml` on a VPS; see
+[`server/README.md`](server/README.md).
 
-- build env `VITE_MEDIA_API_BASE=https://api.driveplay.app`, or
-- runtime (no rebuild): `localStorage.setItem('mediaApiBase','https://api.driveplay.app')`.
+## Content scope and safety
 
-Without a backend, CORS-enabled Live TV channels still play directly; the proxy
-makes **every** channel work and enables YouTube.
-
-## Content scope
-
-Free, publicly-broadcast TV (TRT family + international public channels) and
-content played through licensed third-party libraries. Watching video while
-driving is dangerous and may be illegal — this app is for passengers.
+Free, publicly broadcast TV channels and YouTube. Watching video while driving
+is dangerous and may be illegal — this app is for passengers. The safety
+building blocks (`HoldToConfirmButton`, `SafetyGate`, `SafetyContext`,
+`useVehicleMotion`) are in the tree but not wired in yet.

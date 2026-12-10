@@ -1,34 +1,29 @@
-import type { EngineKind, MediaKind } from '../data/types';
+import type { EngineKind } from '../data/types';
+import { webCodecsAvailable, type EngineSetting } from '../lib/settings';
 import type { PlaybackEngine } from './engine';
-import { HlsEngine } from './HlsEngine';
-import { JSMpegEngine } from './JSMpegEngine';
-import { WebCodecsEngine } from './WebCodecsEngine';
 
 /**
- * Pick the right engine for a source — the dispatch sefirox.com performs:
- *   live TV  → JSMpeg (ws relay) when available, else HLS
- *   YouTube  → WebCodecs (mediabunny) when supported, else HLS/native fallback
+ * Canvas (WebCodecs) wherever the browser has it — that is the pipeline that
+ * keeps working in the car — and <video> otherwise or when explicitly chosen.
  */
-export function chooseEngine(source: { kind: MediaKind; url: string; engine?: EngineKind }): EngineKind {
-  if (source.engine) return source.engine;
-  if (source.kind === 'live-tv') {
-    return source.url.startsWith('ws') ? 'jsmpeg' : 'hls';
-  }
-  if (source.kind === 'youtube' || source.kind === 'youtube-live') {
-    return typeof VideoDecoder !== 'undefined' ? 'webcodecs' : 'hls';
-  }
-  return 'hls';
+export function chooseEngine(setting: EngineSetting): EngineKind {
+  if (setting === 'video') return 'video';
+  return webCodecsAvailable ? 'canvas' : 'video';
 }
 
-export function createEngine(kind: EngineKind): PlaybackEngine {
-  switch (kind) {
-    case 'jsmpeg':
-      return new JSMpegEngine();
-    case 'webcodecs':
-      return new WebCodecsEngine();
-    case 'hls':
-    case 'native':
-    default:
-      return new HlsEngine();
-  }
+// The engines (demuxer, hls.js) are most of the bundle, so they load as their
+// own chunks: the channel grid appears first, on a slow mobile link too.
+const loadCanvas = () => import('./CanvasEngine');
+const loadVideo = () => import('./HlsEngine');
+
+export async function createEngine(kind: EngineKind): Promise<PlaybackEngine> {
+  if (kind === 'canvas') return new (await loadCanvas()).CanvasEngine();
+  return new (await loadVideo()).HlsEngine();
+}
+
+/** Fetch the engine code ahead of the first tap. */
+export function preloadEngine(setting: EngineSetting): void {
+  void (chooseEngine(setting) === 'canvas' ? loadCanvas() : loadVideo()).catch(() => {
+    /* offline or mid-deploy: the real load will report it */
+  });
 }

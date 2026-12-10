@@ -11,9 +11,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
     "hls.js": "^1.6.16",
     "lucide-react": "^0.344.0",
-    "mediabunny": "^1.49.0",
+    "mediabunny": "^1.66.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.9.4"

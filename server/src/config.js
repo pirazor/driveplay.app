@@ -16,11 +16,33 @@ export const config = {
   /** Browser-like UA used for upstream fetches (some CDNs reject odd UAs). */
   upstreamUserAgent:
     process.env.UPSTREAM_USER_AGENT ??
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
 
   /** Cache-Control (seconds) applied to proxied HLS playlists. */
   playlistCacheSeconds: Number(process.env.PLAYLIST_CACHE_SECONDS) || 2,
 
   /** Toggle the YouTube subsystem (search/resolve/proxy). */
   youtubeEnabled: (process.env.YOUTUBE_ENABLED ?? 'true') !== 'false',
+
+  /**
+   * Optional regional egress (http://user:pass@host:port), e.g. a Turkey IP.
+   * Used automatically for broadcasters that refuse this server's own IP, and
+   * for YouTube extraction + media when set.
+   */
+  upstreamProxy: process.env.UPSTREAM_PROXY || '',
+
+  /** Public base URL of this service (behind a TLS-terminating proxy). */
+  publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
+
+  /** Minutes between background channel health sweeps (0 disables). */
+  channelCheckMinutes: Number(process.env.CHANNEL_CHECK_MINUTES ?? 10),
+
+  /** bgutil PO-token provider base URL for yt-dlp (optional). */
+  potBaseUrl: process.env.YT_POT_BASE_URL || '',
+  /** Netscape cookies.txt for yt-dlp (optional; burner account only). */
+  cookiesFile: process.env.YT_COOKIES_FILE || '/app/cookies.txt',
+  /** yt-dlp player clients to try, comma separated (empty = yt-dlp default). */
+  ytClients: process.env.YTDLP_CLIENTS ?? '',
+  /** JS runtime yt-dlp uses to solve YouTube's challenges. */
+  ytJsRuntime: process.env.YTDLP_JS_RUNTIME ?? 'node',
 };

@@ -2,36 +2,47 @@ import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
 import { HttpError } from './security.js';
+import { hasRegionalEgress } from './http.js';
 import { handleHlsProxy } from './hlsProxy.js';
-import { handleSearch, handleResolve, handleMediaProxy } from './youtube.js';
+import { handleChannels, startChannelMonitor } from './channels.js';
+import { handleSearch, handleSuggest, handleResolve, handleMediaProxy } from './youtube.js';
 
 const app = express();
 app.set('trust proxy', true);
 app.disable('x-powered-by');
+app.set('etag', false);
 
 app.use(
   cors({
     origin: config.corsOrigins.includes('*') ? true : config.corsOrigins,
     methods: ['GET', 'HEAD', 'OPTIONS'],
+    // The in-page demuxer reads these to do ranged media requests.
+    exposedHeaders: ['Content-Length', 'Content-Range', 'Accept-Ranges', 'Content-Type'],
+    maxAge: 86400,
   }),
 );
 
 /** Wrap async handlers so thrown HttpErrors become clean responses. */
 const wrap = (fn) => (req, res) =>
   Promise.resolve(fn(req, res)).catch((err) => {
+    if (err?.name === 'AbortError') return void res.destroy();
     const status = err instanceof HttpError ? err.status : 502;
     if (!res.headersSent) res.status(status).json({ error: err.message ?? 'Upstream error' });
-    else res.end();
+    else res.destroy();
   });
 
-app.get('/health', (_req, res) => res.json({ ok: true, youtube: config.youtubeEnabled }));
+app.get('/health', (_req, res) =>
+  res.json({ ok: true, youtube: config.youtubeEnabled, regionalEgress: hasRegionalEgress, version: 2 }),
+);
 
-// Live TV / IPTV HLS proxy.
+// Live TV: catalog with health, and the HLS proxy.
+app.get('/api/channels', handleChannels);
 app.get('/api/track/proxy', wrap(handleHlsProxy));
 
 // YouTube.
 if (config.youtubeEnabled) {
   app.get('/api/youtube/search', wrap(handleSearch));
+  app.get('/api/youtube/suggest', wrap(handleSuggest));
   app.get('/api/youtube/resolve', wrap(handleResolve));
   app.get('/api/youtube/proxy', wrap(handleMediaProxy));
 } else {
@@ -42,5 +53,8 @@ if (config.youtubeEnabled) {
 app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 
 app.listen(config.port, () => {
-  console.log(`media-proxy listening on :${config.port} (youtube=${config.youtubeEnabled})`);
+  console.log(
+    `media-proxy listening on :${config.port} (youtube=${config.youtubeEnabled}, regionalEgress=${hasRegionalEgress})`,
+  );
+  startChannelMonitor();
 });

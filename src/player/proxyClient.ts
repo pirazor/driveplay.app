@@ -1,95 +1,134 @@
+import type { Channel, StreamSpec, YouTubeVideo } from '../data/types';
+
 /**
- * Client for the media proxy / extraction backend.
+ * Client for the media backend (`server/`): HLS proxy, channel catalog with
+ * health, and YouTube search / suggest / resolve.
  *
- * This encodes the exact request contract observed on sefirox.com so the
- * backend phase is a drop-in. When `VITE_MEDIA_API_BASE` is unset we fall back
- * to playing public streams directly (works for free-to-air HLS that allows
- * cross-origin playback); when it is set, every request is routed through the
- * proxy to defeat CORS, geo-blocking and datacenter-IP bans.
+ * Base URL precedence: `localStorage.mediaApiBase` (runtime override, no
+ * rebuild) → `VITE_MEDIA_API_BASE` (build time) → the production backend.
  */
+const DEFAULT_API_BASE = 'https://media.srv1473374.hstgr.cloud';
+
 function resolveApiBase(): string {
-  // Runtime override (set in the browser console, no rebuild needed) wins,
-  // then the build-time env var.
   let runtime = '';
   try {
     runtime = localStorage.getItem('mediaApiBase') ?? '';
   } catch {
     /* localStorage unavailable */
   }
-  return (runtime || import.meta.env.VITE_MEDIA_API_BASE || '').replace(/\/$/, '');
+  return (runtime || import.meta.env.VITE_MEDIA_API_BASE || DEFAULT_API_BASE).replace(/\/$/, '');
 }
 
-const API_BASE = resolveApiBase();
+export const API_BASE = resolveApiBase();
 
-export const proxyEnabled = API_BASE.length > 0;
-
-/**
- * Live TV / IPTV HLS playlist proxy.
- * Sefirox: `/api/track/proxy?url=<m3u8>&rewrite_m3u8=1`
- * `rewrite_m3u8=1` makes the backend rewrite segment URLs back through itself.
- */
-export function proxyHls(url: string, opts: { via?: string } = {}): string {
-  if (!proxyEnabled) return url;
-  const via = opts.via && opts.via !== 'local' ? `&via=${encodeURIComponent(opts.via)}` : '';
-  return `${API_BASE}/api/track/proxy?url=${encodeURIComponent(url)}&rewrite_m3u8=1${via}`;
+/** A backend failure with a message that is safe to show a passenger. */
+export class BackendError extends Error {
+  constructor(
+    message: string,
+    readonly code: string = 'backend',
+  ) {
+    super(message);
+  }
 }
 
-/**
- * YouTube media-stream proxy.
- * Sefirox: `/api/youtube/proxy?url=<googlevideo-url>&via=<region>`
- */
-export function proxyYouTube(url: string, via?: string): string {
-  if (!proxyEnabled) return url;
-  const region = via && via !== 'local' ? `&via=${encodeURIComponent(via)}` : '';
-  return `${API_BASE}/api/youtube/proxy?url=${encodeURIComponent(url)}${region}`;
+async function getJson<T>(path: string, timeoutMs: number): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { signal: ctrl.signal });
+  } catch {
+    throw new BackendError(
+      ctrl.signal.aborted ? 'The media server took too long to respond.' : 'Cannot reach the media server.',
+      ctrl.signal.aborted ? 'timeout' : 'network',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new BackendError(body?.error ?? `Media server error (${res.status}).`, body?.code ?? `http_${res.status}`);
+  }
+  return body as T;
+}
+
+/** Route an HLS playlist (and, via rewriting, all its segments) through the proxy. */
+export function proxyHls(url: string): string {
+  return `${API_BASE}/api/track/proxy?url=${encodeURIComponent(url)}`;
+}
+
+export function channelStream(channel: Channel): StreamSpec {
+  return { url: proxyHls(channel.url), hls: true, live: true };
+}
+
+/** Catalog + health from the backend. */
+export async function fetchChannels(): Promise<Channel[]> {
+  const data = await getJson<{ channels: Channel[] }>('/api/channels', 8000);
+  return data.channels;
+}
+
+export async function checkHealth(): Promise<{ ok: boolean; youtube: boolean }> {
+  return getJson('/health', 6000);
+}
+
+interface ResolveResponse {
+  title: string;
+  channel: string;
+  duration: number | null;
+  isLive: boolean;
+  height?: number | null;
+  videoUrl?: string;
+  audioUrl?: string;
+  progressiveUrl?: string;
+  hlsUrl?: string;
 }
 
 export interface ResolvedYouTube {
-  /** Direct (proxied) progressive or video-only stream URL. */
-  videoUrl: string;
-  /** Separate audio stream when YouTube serves adaptive video/audio apart. */
-  audioUrl?: string;
+  stream: StreamSpec;
   title: string;
   channel: string;
-  isLive?: boolean;
+  height: number | null;
 }
 
-/**
- * Resolve a YouTube watch URL to playable stream URLs via the backend
- * (server-side extraction, like Sefirox's `/api/youtube/proxy`). Throws when no
- * backend is configured — the UI surfaces this as "needs backend".
- */
-export async function resolveYouTube(watchUrl: string, via?: string): Promise<ResolvedYouTube> {
-  if (!proxyEnabled) {
-    throw new Error('YouTube playback requires the media backend (set VITE_MEDIA_API_BASE).');
-  }
-  const region = via ? `&via=${encodeURIComponent(via)}` : '';
-  const res = await fetch(
-    `${API_BASE}/api/youtube/resolve?url=${encodeURIComponent(watchUrl)}${region}`,
-    { keepalive: true },
+/** Server-side extraction → stream URLs shaped for the canvas player. */
+export async function resolveYouTube(
+  videoId: string,
+  opts: { maxHeight: number; maxFps: number | null },
+): Promise<ResolvedYouTube> {
+  const q = `url=${encodeURIComponent(videoId)}&h=${opts.maxHeight}&fps=${opts.maxFps ?? 60}`;
+  const r = await getJson<ResolveResponse>(`/api/youtube/resolve?${q}`, 70_000);
+  const url = r.hlsUrl ?? r.videoUrl;
+  if (!url) throw new BackendError('No playable stream was found for this video.', 'no_stream');
+  return {
+    title: r.title,
+    channel: r.channel,
+    height: r.height ?? null,
+    stream: {
+      url,
+      audioUrl: r.hlsUrl ? undefined : r.audioUrl,
+      progressiveUrl: r.progressiveUrl,
+      hls: Boolean(r.hlsUrl),
+      live: r.isLive,
+    },
+  };
+}
+
+export async function searchYouTube(query: string, limit = 24): Promise<YouTubeVideo[]> {
+  const data = await getJson<{ results: YouTubeVideo[] }>(
+    `/api/youtube/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+    25_000,
   );
-  if (!res.ok) throw new Error(`Resolve failed: ${res.status}`);
-  return (await res.json()) as ResolvedYouTube;
+  return data.results ?? [];
 }
 
-export interface YouTubeSearchResult {
-  videoId: string;
-  title: string;
-  channel: string;
-  thumbnail: string;
-  duration?: string;
-  isLive?: boolean;
-}
-
-/** Sefirox: `/api/youtube/search?q=...` (results cached client-side). */
-export async function searchYouTube(query: string, limit = 24): Promise<YouTubeSearchResult[]> {
-  if (!proxyEnabled) {
-    throw new Error('YouTube search requires the media backend (set VITE_MEDIA_API_BASE).');
+export async function suggestYouTube(query: string): Promise<string[]> {
+  try {
+    const data = await getJson<{ suggestions: string[] }>(
+      `/api/youtube/suggest?q=${encodeURIComponent(query)}`,
+      5000,
+    );
+    return data.suggestions ?? [];
+  } catch {
+    return [];
   }
-  const res = await fetch(
-    `${API_BASE}/api/youtube/search?q=${encodeURIComponent(query)}&limit=${limit}`,
-  );
-  if (!res.ok) throw new Error(`Search failed: ${res.status}`);
-  const data = await res.json();
-  return (data.results ?? data ?? []) as YouTubeSearchResult[];
 }

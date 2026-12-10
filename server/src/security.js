@@ -62,17 +62,28 @@ export async function assertSafeUrl(raw) {
     return url;
   }
 
+  // A playing channel hits this for every segment; remember verdicts briefly.
+  const known = verdicts.get(host);
+  if (known && Date.now() - known.at < VERDICT_TTL) {
+    if (!known.safe) throw new HttpError(403, 'Blocked host');
+    return url;
+  }
+
   let addrs;
   try {
     addrs = await dns.lookup(host, { all: true });
   } catch {
     throw new HttpError(502, 'DNS resolution failed');
   }
-  if (addrs.length === 0 || addrs.some((a) => isPrivateIp(a.address))) {
-    throw new HttpError(403, 'Blocked host');
-  }
+  const safe = addrs.length > 0 && !addrs.some((a) => isPrivateIp(a.address));
+  verdicts.set(host, { at: Date.now(), safe });
+  if (verdicts.size > 2000) verdicts.delete(verdicts.keys().next().value);
+  if (!safe) throw new HttpError(403, 'Blocked host');
   return url;
 }
+
+const VERDICT_TTL = 60_000;
+const verdicts = new Map(); // hostname -> { at, safe }
 
 export class HttpError extends Error {
   constructor(status, message) {

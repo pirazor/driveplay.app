@@ -1,27 +1,29 @@
-import type { EngineKind, MediaSourceSpec } from '../data/types';
+import type { EngineKind, StreamSpec } from '../data/types';
+import type { RenderProfile } from '../lib/settings';
 
 export type PlayerEvent =
-  | 'loading'
+  | 'loading' // fetching / preparing, nothing on screen yet
   | 'playing'
   | 'paused'
-  | 'waiting'
+  | 'waiting' // stalled mid-playback, will resume by itself
+  | 'blocked' // the browser wants a tap before it lets audio run
+  | 'time'
   | 'ended'
   | 'error';
 
 export interface PlayerEventPayload {
   error?: string;
-  /** Current time in seconds (VOD only). */
+  /** Position in seconds (VOD), relative to the start of the media. */
   currentTime?: number;
+  /** Total length in seconds (VOD only). */
   duration?: number;
+  /** Height of the stream actually playing. */
+  height?: number;
 }
 
 export type PlayerListener = (event: PlayerEvent, payload?: PlayerEventPayload) => void;
 
-/**
- * A render surface the engine draws into. Engines either drive a <video>
- * element (HLS / native) or a <canvas> (JSMpeg / WebCodecs). Both are mounted;
- * the engine shows whichever it owns and hides the other.
- */
+/** Both surfaces are mounted; the engine paints into the one it owns. */
 export interface RenderTargets {
   video: HTMLVideoElement;
   canvas: HTMLCanvasElement;
@@ -29,17 +31,17 @@ export interface RenderTargets {
 
 /**
  * Common surface every playback engine implements, so the React layer never
- * has to know whether it's talking to hls.js, JSMpeg or mediabunny/WebCodecs.
+ * has to know whether frames come from WebCodecs → canvas or from a <video>.
  */
 export interface PlaybackEngine {
   readonly kind: EngineKind;
-  /** Whichever element this engine paints into — used to toggle visibility. */
   readonly surface: 'video' | 'canvas';
-  load(source: MediaSourceSpec, targets: RenderTargets): Promise<void>;
+  load(stream: StreamSpec, targets: RenderTargets, profile: RenderProfile): Promise<void>;
   play(): Promise<void>;
   pause(): void;
+  /** Seek to a position in seconds (VOD only; ignored on live). */
+  seek(seconds: number): void;
   setMuted(muted: boolean): void;
-  setVolume(volume: number): void;
   destroy(): void;
   on(listener: PlayerListener): () => void;
 }
@@ -50,11 +52,11 @@ export abstract class BaseEngine implements PlaybackEngine {
   abstract readonly surface: 'video' | 'canvas';
   private listeners = new Set<PlayerListener>();
 
-  abstract load(source: MediaSourceSpec, targets: RenderTargets): Promise<void>;
+  abstract load(stream: StreamSpec, targets: RenderTargets, profile: RenderProfile): Promise<void>;
   abstract play(): Promise<void>;
   abstract pause(): void;
+  abstract seek(seconds: number): void;
   abstract setMuted(muted: boolean): void;
-  abstract setVolume(volume: number): void;
   abstract destroy(): void;
 
   on(listener: PlayerListener): () => void {
