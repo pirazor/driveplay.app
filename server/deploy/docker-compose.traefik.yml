@@ -21,6 +21,7 @@ services:
     working_dir: /app
     depends_on:
       - pot
+      - warp
     environment:
       - PORT=8787
       - CORS_ORIGINS=*
@@ -36,7 +37,10 @@ services:
       # Optional: http://user:pass@host:port — used only for hosts that refuse
       # this server's IP (geo-blocked broadcasters).
       - UPSTREAM_PROXY=
-      - YT_PROXY=
+      # Egress for YouTube only (the `warp` service below). YouTube refuses
+      # this server's own address with "sign in to confirm you're not a bot".
+      # Leave empty to go out directly.
+      - YT_PROXY=http://warp:1080
     command:
       - sh
       - -c
@@ -87,7 +91,33 @@ services:
     networks:
       - internal
 
+  # Cloudflare WARP as an HTTP/SOCKS proxy on :1080, reachable only from the
+  # internal network. It registers a free WARP device on first start (which
+  # accepts Cloudflare's terms); the registration lives in the `warp` volume.
+  warp:
+    image: caomingjun/warp
+    container_name: driveplay-warp
+    restart: unless-stopped
+    device_cgroup_rules:
+      - 'c 10:200 rwm'
+    environment:
+      - WARP_SLEEP=2
+    cap_add:
+      - MKNOD
+      - AUDIT_WRITE
+      - NET_ADMIN
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=0
+      - net.ipv4.conf.all.src_valid_mark=1
+    volumes:
+      - warp:/var/lib/cloudflare-warp
+    networks:
+      - internal
+
 networks:
   n8n_default:
     external: true
   internal:
+
+volumes:
+  warp:

@@ -65,8 +65,9 @@ Configuration is by environment variable — see `.env.example`.
   confirm you're not a bot". That wall is on the server's address (IPv4 and
   IPv6 alike) and no player client or PO token gets past it. Two ways out:
   give YouTube a different egress with `YT_PROXY` (an HTTP proxy used for
-  extraction and for the media URLs signed for that address), or supply cookies
-  from a throwaway account (`YT_COOKIES_B64` in the compose file). `/health`
+  extraction and for the media URLs signed for that address — the compose file
+  runs a Cloudflare WARP sidecar for this, which is what the live deployment
+  uses), or supply cookies from a throwaway account (`YT_COOKIES_B64` in the compose file). `/health`
   shows `youtubeEgress`. `/api/youtube/resolve` reports the reason as
   `{ error, code }` with `code` one of `bot_check`, `restricted`,
   `unavailable`, `timeout`, `extract_failed`.
