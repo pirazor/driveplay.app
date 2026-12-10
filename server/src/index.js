@@ -37,7 +37,7 @@ app.get('/health', (_req, res) =>
     youtube: config.youtubeEnabled,
     youtubeEgress,
     regionalEgress: hasRegionalEgress,
-    version: 4,
+    version: 5,
   }),
 );
 

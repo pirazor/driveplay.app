@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { config } from './config.js';
 import { assertSafeUrl, HttpError } from './security.js';
-import { upstreamFetch, abortOnClose } from './http.js';
+import { upstreamFetch, abortOnClose, youtubeProxyUrl } from './http.js';
 import { installYouTubeRuntime } from './youtubeRuntime.js';
 
 /**
@@ -83,7 +83,7 @@ function commonArgs() {
     args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${config.potBaseUrl}`);
   }
   if (existsSync(config.cookiesFile)) args.push('--cookies', config.cookiesFile);
-  if (config.ytProxy) args.push('--proxy', config.ytProxy);
+  if (youtubeProxyUrl) args.push('--proxy', youtubeProxyUrl);
   return args;
 }
 
