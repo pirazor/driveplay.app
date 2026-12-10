@@ -22,7 +22,7 @@ import { Pressable } from '../components/Pressable';
 import { ChannelLogo } from '../components/ChannelLogo';
 import type { PlaybackEngine } from './engine';
 import { chooseEngine, createEngine } from './createEngine';
-import { BackendError, channelStream, resolveYouTube } from './proxyClient';
+import { BackendError, channelStream, prefetchYouTube, resolveYouTube } from './proxyClient';
 
 interface Props {
   item: MediaItem;
@@ -242,6 +242,19 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
   }, [key, canStep, onStep, status === 'embed']);
   useEffect(() => setMediaSessionPlaying(status === 'playing'), [status]);
   useEffect(() => releaseMediaSession, []);
+
+  // Once a video is playing, get the next one in the queue extracted so that
+  // "next" starts quickly.
+  const playing = status === 'playing';
+  useEffect(() => {
+    if (!playing || item.kind !== 'youtube') return;
+    const at = queue.findIndex((q) => q.kind === 'youtube' && q.video.videoId === item.video.videoId);
+    const next = queue.length > 1 ? queue[(at + 1) % queue.length] : undefined;
+    if (!next || next.kind !== 'youtube' || next.video.videoId === item.video.videoId) return;
+    const id = window.setTimeout(() => prefetchYouTube(next.video.videoId), 4000);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, key]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -113,6 +113,15 @@ export async function resolveYouTube(
   };
 }
 
+/**
+ * Ask the server to extract a video ahead of time. Extraction is the slow part
+ * of starting a YouTube video (~4 s) and the server keeps the result, so the
+ * next tap on this video starts without it.
+ */
+export function prefetchYouTube(videoId: string): void {
+  void fetch(`${API_BASE}/api/youtube/resolve?url=${encodeURIComponent(videoId)}&h=720`).catch(() => {});
+}
+
 export async function searchYouTube(query: string, limit = 24): Promise<YouTubeVideo[]> {
   const data = await getJson<{ results: YouTubeVideo[] }>(
     `/api/youtube/search?q=${encodeURIComponent(query)}&limit=${limit}`,

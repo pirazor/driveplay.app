@@ -7,8 +7,9 @@ import dns from 'node:dns/promises';
  *
  * YouTube signs every stream URL for the client address that asked for it. A
  * dual-stack egress (Cloudflare WARP, most VPNs) has two — an IPv4 and an IPv6
- * one — and the proxy picks between them per connection, so a URL signed for
- * the IPv6 address is regularly fetched from the IPv4 one and answered 403.
+ * one — and the proxy picks between them per connection, so nothing guarantees
+ * that a URL signed for one is fetched from the same one. (With WARP the IPv6
+ * address is the per-device, stable one: pin to 6.)
  *
  * This starts a loopback CONNECT proxy that resolves the target host to one
  * family itself and asks the upstream proxy to connect to that literal

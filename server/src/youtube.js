@@ -94,6 +94,15 @@ const LIVE_TTL = 3 * 60_000;
 const metaCache = new Map(); // videoId -> { at, meta }
 const inflight = new Map(); // videoId -> Promise<meta>
 const FAIL_TTL = 60_000;
+
+/**
+ * Stream URLs answer 403 for the first seconds after extraction (measured:
+ * 1–3 s), then work. Until this moment a 403 from googlevideo is retried
+ * instead of being handed to the player.
+ */
+let settlingUntil = 0;
+const SETTLE_MS = 10_000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const failCache = new Map(); // videoId -> { at, error }
 
 /** YouTube refusing this address outright: no other client set will get through. */
@@ -129,6 +138,7 @@ async function extractMeta(videoId) {
         const meta = JSON.parse(await ytdlp(args));
         if (Array.isArray(meta.formats) && meta.formats.some((f) => f.url)) {
           metaCache.set(videoId, { at: Date.now(), meta });
+          settlingUntil = Date.now() + SETTLE_MS;
           if (metaCache.size > 200) metaCache.delete(metaCache.keys().next().value);
           return meta;
         }
@@ -393,10 +403,14 @@ export async function handleMediaProxy(req, res) {
   try {
     for (;;) {
       const chunkEnd = end === null ? pos + MEDIA_CHUNK - 1 : Math.min(pos + MEDIA_CHUNK - 1, end);
-      const upstream = await upstreamFetch(target.toString(), {
-        headers: { Range: `bytes=${pos}-${chunkEnd}` },
-        signal,
-      });
+      const fetchChunk = () =>
+        upstreamFetch(target.toString(), { headers: { Range: `bytes=${pos}-${chunkEnd}` }, signal });
+      let upstream = await fetchChunk();
+      while (upstream.status === 403 && !headersSent && Date.now() < settlingUntil && !signal.aborted) {
+        upstream.body?.cancel().catch(() => {});
+        await sleep(400);
+        upstream = await fetchChunk();
+      }
       if (upstream.status !== 206 && upstream.status !== 200) {
         upstream.body?.cancel().catch(() => {});
         if (!headersSent) res.status(upstream.status).json({ error: `Upstream responded ${upstream.status}` });
