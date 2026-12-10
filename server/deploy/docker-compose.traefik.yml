@@ -36,6 +36,7 @@ services:
       # Optional: http://user:pass@host:port — used only for hosts that refuse
       # this server's IP (geo-blocked broadcasters).
       - UPSTREAM_PROXY=
+      - YT_PROXY=
     command:
       - sh
       - -c
@@ -69,7 +70,6 @@ services:
     networks:
       - n8n_default
       - internal
-      - egress6
     labels:
       - traefik.enable=true
       - traefik.docker.network=n8n_default
@@ -91,10 +91,3 @@ networks:
   n8n_default:
     external: true
   internal:
-  # Gives the proxy IPv6 egress (NAT to the host's address). YouTube's bot wall
-  # is per address, and the server's IPv6 is usually outside it.
-  egress6:
-    enable_ipv6: true
-    ipam:
-      config:
-        - subnet: fd5d:7269:7665::/64

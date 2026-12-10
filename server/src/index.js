@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
 import { HttpError } from './security.js';
-import { hasRegionalEgress, hasIpv6, probeIpv6 } from './http.js';
+import { hasRegionalEgress, youtubeEgress } from './http.js';
 import { handleHlsProxy } from './hlsProxy.js';
 import { handleChannels, startChannelMonitor } from './channels.js';
 import { handleSearch, handleSuggest, handleResolve, handleMediaProxy } from './youtube.js';
@@ -32,7 +32,13 @@ const wrap = (fn) => (req, res) =>
   });
 
 app.get('/health', (_req, res) =>
-  res.json({ ok: true, youtube: config.youtubeEnabled, regionalEgress: hasRegionalEgress, ipv6: hasIpv6(), version: 3 }),
+  res.json({
+    ok: true,
+    youtube: config.youtubeEnabled,
+    youtubeEgress,
+    regionalEgress: hasRegionalEgress,
+    version: 4,
+  }),
 );
 
 // Live TV: catalog with health, and the HLS proxy.
@@ -57,5 +63,4 @@ app.listen(config.port, () => {
     `media-proxy listening on :${config.port} (youtube=${config.youtubeEnabled}, regionalEgress=${hasRegionalEgress})`,
   );
   startChannelMonitor();
-  void probeIpv6().then((ok) => console.log(`ipv6 egress: ${ok ? 'available' : 'not available'}`));
 });

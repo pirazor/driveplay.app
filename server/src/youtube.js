@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { config } from './config.js';
 import { assertSafeUrl, HttpError } from './security.js';
-import { upstreamFetch, abortOnClose, hasIpv6 } from './http.js';
+import { upstreamFetch, abortOnClose } from './http.js';
 import { installYouTubeRuntime } from './youtubeRuntime.js';
 
 /**
@@ -83,7 +83,7 @@ function commonArgs() {
     args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${config.potBaseUrl}`);
   }
   if (existsSync(config.cookiesFile)) args.push('--cookies', config.cookiesFile);
-  if (config.upstreamProxy) args.push('--proxy', config.upstreamProxy);
+  if (config.ytProxy) args.push('--proxy', config.ytProxy);
   return args;
 }
 
@@ -93,16 +93,20 @@ const META_TTL = 25 * 60_000;
 const LIVE_TTL = 3 * 60_000;
 const metaCache = new Map(); // videoId -> { at, meta }
 const inflight = new Map(); // videoId -> Promise<meta>
+const FAIL_TTL = 60_000;
+const failCache = new Map(); // videoId -> { at, error }
+
+/** YouTube refusing this address outright: no other client set will get through. */
+const isBotWall = (err) => /not a bot|Sign in to confirm/i.test(err?.message ?? '');
 
 /**
- * Extraction attempts, in order. Two client sets — yt-dlp's default (or
- * YTDLP_CLIENTS), then clients that need no PO token — each over IPv6 first
- * when the server has it (see http.js), then over IPv4.
+ * Client sets to try in order. The first is yt-dlp's default (or YTDLP_CLIENTS);
+ * the second sticks to clients that don't need a PO token, which sometimes get
+ * through when the default set is bot-walled.
  */
-function attempts() {
-  const clients = [config.ytClients, 'android_vr,web_embedded,tv'].filter((c, i, a) => a.indexOf(c) === i);
-  const families = hasIpv6() && !config.upstreamProxy ? ['--force-ipv6', '--force-ipv4'] : [null];
-  return families.flatMap((family) => clients.map((c) => ({ clients: c, family })));
+function clientAttempts() {
+  const first = config.ytClients;
+  return [first, 'android_vr,web_embedded,tv'].filter((c, i, a) => a.indexOf(c) === i);
 }
 
 async function extractMeta(videoId) {
@@ -110,14 +114,15 @@ async function extractMeta(videoId) {
   if (cached && Date.now() - cached.at < (cached.meta.is_live ? LIVE_TTL : META_TTL)) {
     return cached.meta;
   }
+  const failed = failCache.get(videoId);
+  if (failed && Date.now() - failed.at < FAIL_TTL) throw failed.error;
   if (inflight.has(videoId)) return inflight.get(videoId);
 
   const run = (async () => {
     const watch = `https://www.youtube.com/watch?v=${videoId}`;
     let lastError;
-    for (const { clients, family } of attempts()) {
+    for (const clients of clientAttempts()) {
       const args = ['-J', ...commonArgs()];
-      if (family) args.push(family);
       if (clients) args.push('--extractor-args', `youtube:player_client=${clients}`);
       args.push(watch);
       try {
@@ -130,8 +135,11 @@ async function extractMeta(videoId) {
         lastError = new Error('No playable formats returned');
       } catch (e) {
         lastError = e;
+        if (isBotWall(e)) break;
       }
     }
+    failCache.set(videoId, { at: Date.now(), error: lastError });
+    if (failCache.size > 200) failCache.delete(failCache.keys().next().value);
     throw lastError;
   })();
 
@@ -376,8 +384,6 @@ export async function handleMediaProxy(req, res) {
   const start = m ? Number(m[1]) : 0;
   const requestedEnd = m && m[2] !== '' ? Number(m[2]) : null;
   const signal = abortOnClose(res);
-  // Stream URLs are bound to the IP that extracted them, so follow yt-dlp's egress.
-  const region = Boolean(config.upstreamProxy);
 
   res.set('Access-Control-Expose-Headers', EXPOSED);
 
@@ -390,7 +396,6 @@ export async function handleMediaProxy(req, res) {
       const upstream = await upstreamFetch(target.toString(), {
         headers: { Range: `bytes=${pos}-${chunkEnd}` },
         signal,
-        region,
       });
       if (upstream.status !== 206 && upstream.status !== 200) {
         upstream.body?.cancel().catch(() => {});

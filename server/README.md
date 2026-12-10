@@ -62,10 +62,12 @@ Configuration is by environment variable — see `.env.example`.
   that only serve their own country answer 403; set `UPSTREAM_PROXY` to an
   egress in that country and those hosts are retried through it automatically.
 - **YouTube from a datacenter IP.** YouTube sometimes answers "sign in to
-  confirm you're not a bot". Extraction therefore goes out over IPv6 first when
-  the host has it (`/health` reports `ipv6`), with a PO-token provider; when
-  that isn't enough, supply cookies from a throwaway account (`YT_COOKIES_B64` in
-  the compose file). `/api/youtube/resolve` reports the reason as
+  confirm you're not a bot". That wall is on the server's address (IPv4 and
+  IPv6 alike) and no player client or PO token gets past it. Two ways out:
+  give YouTube a different egress with `YT_PROXY` (an HTTP proxy used for
+  extraction and for the media URLs signed for that address), or supply cookies
+  from a throwaway account (`YT_COOKIES_B64` in the compose file). `/health`
+  shows `youtubeEgress`. `/api/youtube/resolve` reports the reason as
   `{ error, code }` with `code` one of `bot_check`, `restricted`,
   `unavailable`, `timeout`, `extract_failed`.
 - **SSRF.** Only public http(s) hosts are fetched (`src/security.js`).

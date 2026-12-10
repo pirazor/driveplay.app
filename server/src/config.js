@@ -31,6 +31,13 @@ export const config = {
    */
   upstreamProxy: process.env.UPSTREAM_PROXY || '',
 
+  /**
+   * Optional egress for YouTube only (http://host:port): extraction and the
+   * media URLs YouTube signs for that address. Falls back to UPSTREAM_PROXY.
+   * Needed when YouTube bot-walls this server's own address.
+   */
+  ytProxy: process.env.YT_PROXY || process.env.UPSTREAM_PROXY || '',
+
   /** Public base URL of this service (behind a TLS-terminating proxy). */
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
 
