@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { config } from './config.js';
 import { assertSafeUrl, HttpError } from './security.js';
-import { upstreamFetch, abortOnClose } from './http.js';
+import { upstreamFetch, abortOnClose, hasIpv6 } from './http.js';
 import { installYouTubeRuntime } from './youtubeRuntime.js';
 
 /**
@@ -95,13 +95,14 @@ const metaCache = new Map(); // videoId -> { at, meta }
 const inflight = new Map(); // videoId -> Promise<meta>
 
 /**
- * Client sets to try in order. The first is yt-dlp's default (or YTDLP_CLIENTS);
- * the second sticks to clients that don't need a PO token, which sometimes get
- * through when the default set is bot-walled.
+ * Extraction attempts, in order. Two client sets — yt-dlp's default (or
+ * YTDLP_CLIENTS), then clients that need no PO token — each over IPv6 first
+ * when the server has it (see http.js), then over IPv4.
  */
-function clientAttempts() {
-  const first = config.ytClients;
-  return [first, 'android_vr,web_embedded,tv'].filter((c, i, a) => a.indexOf(c) === i);
+function attempts() {
+  const clients = [config.ytClients, 'android_vr,web_embedded,tv'].filter((c, i, a) => a.indexOf(c) === i);
+  const families = hasIpv6() && !config.upstreamProxy ? ['--force-ipv6', '--force-ipv4'] : [null];
+  return families.flatMap((family) => clients.map((c) => ({ clients: c, family })));
 }
 
 async function extractMeta(videoId) {
@@ -114,8 +115,9 @@ async function extractMeta(videoId) {
   const run = (async () => {
     const watch = `https://www.youtube.com/watch?v=${videoId}`;
     let lastError;
-    for (const clients of clientAttempts()) {
+    for (const { clients, family } of attempts()) {
       const args = ['-J', ...commonArgs()];
+      if (family) args.push(family);
       if (clients) args.push('--extractor-args', `youtube:player_client=${clients}`);
       args.push(watch);
       try {

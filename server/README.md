@@ -62,8 +62,9 @@ Configuration is by environment variable — see `.env.example`.
   that only serve their own country answer 403; set `UPSTREAM_PROXY` to an
   egress in that country and those hosts are retried through it automatically.
 - **YouTube from a datacenter IP.** YouTube sometimes answers "sign in to
-  confirm you're not a bot". The PO-token provider removes most of those; when
-  it isn't enough, supply cookies from a throwaway account (`YT_COOKIES_B64` in
+  confirm you're not a bot". Extraction therefore goes out over IPv6 first when
+  the host has it (`/health` reports `ipv6`), with a PO-token provider; when
+  that isn't enough, supply cookies from a throwaway account (`YT_COOKIES_B64` in
   the compose file). `/api/youtube/resolve` reports the reason as
   `{ error, code }` with `code` one of `bot_check`, `restricted`,
   `unavailable`, `timeout`, `extract_failed`.
