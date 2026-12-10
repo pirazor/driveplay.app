@@ -231,8 +231,19 @@ export class CanvasEngine extends BaseEngine {
       } else {
         const first = await videoTrack.getFirstTimestamp();
         this.zero = first;
-        const end = await videoInput.computeDuration([videoTrack]).catch(() => null);
-        this.duration = end !== null ? Math.max(0, end - first) : null;
+        if (this.stream.duration) {
+          this.duration = this.stream.duration;
+        } else {
+          // Measuring a long fragmented file walks it fragment by fragment
+          // (tens of seconds on a film): never hold playback for that.
+          this.duration = null;
+          void videoInput
+            .computeDuration([videoTrack])
+            .then((end) => {
+              if (epoch === this.epoch) this.duration = Math.max(0, end - first);
+            })
+            .catch(() => {});
+        }
         startTs = at ?? first;
       }
       if (epoch !== this.epoch) return;

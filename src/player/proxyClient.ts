@@ -109,6 +109,7 @@ export async function resolveYouTube(
       progressiveUrl: r.progressiveUrl,
       hls: Boolean(r.hlsUrl),
       live: r.isLive,
+      duration: !r.isLive && r.duration ? r.duration : undefined,
     },
   };
 }

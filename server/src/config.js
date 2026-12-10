@@ -37,11 +37,6 @@ export const config = {
    * Needed when YouTube bot-walls this server's own address.
    */
   ytProxy: process.env.YT_PROXY || process.env.UPSTREAM_PROXY || '',
-  /**
-   * Address family all YouTube traffic is pinned to when it goes through an
-   * http:// YT_PROXY (see egress.js). 4, 6, or 0 to leave it to the proxy.
-   */
-  ytProxyFamily: Number(process.env.YT_PROXY_FAMILY ?? 4),
 
   /** Public base URL of this service (behind a TLS-terminating proxy). */
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),

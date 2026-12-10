@@ -41,9 +41,6 @@ services:
       # this server's own address with "sign in to confirm you're not a bot".
       # Leave empty to go out directly.
       - YT_PROXY=http://warp:1080
-      # Keep extraction and media fetches on one address family. WARP's IPv6
-      # address is the stable per-device one.
-      - YT_PROXY_FAMILY=6
     command:
       - sh
       - -c

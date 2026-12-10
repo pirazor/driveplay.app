@@ -130,6 +130,7 @@ async function extractMeta(videoId) {
   const run = (async () => {
     const watch = `https://www.youtube.com/watch?v=${videoId}`;
     let lastError;
+    const began = Date.now();
     for (const clients of clientAttempts()) {
       const args = ['-J', ...commonArgs()];
       if (clients) args.push('--extractor-args', `youtube:player_client=${clients}`);
@@ -139,6 +140,8 @@ async function extractMeta(videoId) {
         if (Array.isArray(meta.formats) && meta.formats.some((f) => f.url)) {
           metaCache.set(videoId, { at: Date.now(), meta });
           settlingUntil = Date.now() + SETTLE_MS;
+          const took = Date.now() - began;
+          if (took > 8000) console.warn(`youtube: slow extraction of ${videoId} (${took} ms)`);
           if (metaCache.size > 200) metaCache.delete(metaCache.keys().next().value);
           return meta;
         }
@@ -148,6 +151,7 @@ async function extractMeta(videoId) {
         if (isBotWall(e)) break;
       }
     }
+    console.warn(`youtube: extraction of ${videoId} failed after ${Date.now() - began} ms: ${String(lastError?.message).slice(0, 160)}`);
     failCache.set(videoId, { at: Date.now(), error: lastError });
     if (failCache.size > 200) failCache.delete(failCache.keys().next().value);
     throw lastError;

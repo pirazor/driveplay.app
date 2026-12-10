@@ -47,6 +47,8 @@ export interface StreamSpec {
   progressiveUrl?: string;
   hls: boolean;
   live: boolean;
+  /** Length in seconds when already known (saves the player measuring it). */
+  duration?: number;
 }
 
 export const itemKey = (item: MediaItem): string =>

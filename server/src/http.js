@@ -1,6 +1,5 @@
 import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
 import { config } from './config.js';
-import { startPinnedProxy } from './egress.js';
 
 /**
  * Shared upstream HTTP client.
@@ -35,13 +34,12 @@ const regional = config.upstreamProxy
 /**
  * YouTube egress. Stream URLs are bound to the address that extracted them, so
  * every googlevideo/youtube request follows yt-dlp through the same proxy.
+ *
+ * yt-dlp is given this URL as-is and passes it on to the PO-token provider,
+ * which runs in another container: it has to be an address both can reach
+ * (never a loopback one).
  */
-const pinnable = /^http:/i.test(config.ytProxy) && [4, 6].includes(config.ytProxyFamily);
-
-/** The proxy URL YouTube traffic uses — also what yt-dlp is pointed at. */
-export const youtubeProxyUrl = pinnable
-  ? await startPinnedProxy(config.ytProxy, config.ytProxyFamily)
-  : config.ytProxy;
+export const youtubeProxyUrl = config.ytProxy;
 
 const tube = youtubeProxyUrl
   ? new ProxyAgent({
@@ -53,7 +51,7 @@ const tube = youtubeProxyUrl
   : null;
 const isYouTubeHost = (host) => /(^|\.)(googlevideo|youtube)\.com$/i.test(host);
 
-export const youtubeEgress = !tube ? 'direct' : pinnable ? `proxy-ipv${config.ytProxyFamily}` : 'proxy';
+export const youtubeEgress = tube ? 'proxy' : 'direct';
 
 /** Hosts that refused the direct egress and are now routed via the proxy. */
 const regionalHosts = new Set();
