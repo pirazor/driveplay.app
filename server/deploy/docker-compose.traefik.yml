@@ -41,6 +41,9 @@ services:
       # this server's own address with "sign in to confirm you're not a bot".
       # Leave empty to go out directly.
       - YT_PROXY=http://warp:1080
+      # Optional: an HTTP proxy that exits in Brazil. CazéTV's Brazil-only
+      # broadcasts are listed and played through it; empty = worldwide ones only.
+      - YT_PROXY_BR=
     command:
       - sh
       - -c

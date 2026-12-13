@@ -20,6 +20,14 @@ export interface Channel {
   url: string;
   logo?: string;
   status?: ChannelStatus;
+  /**
+   * Handle of a YouTube channel (`@CazeTV`) shown as a TV channel: instead of
+   * `url`, the backend plays whatever that channel is broadcasting right now,
+   * or its latest finished broadcast when it is off air.
+   */
+  youtube?: string;
+  /** For `youtube` channels: on air at the moment (from the backend). */
+  live?: boolean;
 }
 
 export interface YouTubeVideo {

@@ -38,6 +38,18 @@ export const config = {
    */
   ytProxy: process.env.YT_PROXY || process.env.UPSTREAM_PROXY || '',
 
+  /**
+   * Extra YouTube exits by country: YT_PROXY_BR=http://host:port is used for
+   * catalog channels marked `"region": "br"`, whose broadcasts YouTube only
+   * shows inside that country. Without one, those channels use YT_PROXY and
+   * only their worldwide broadcasts are visible.
+   */
+  ytRegionProxies: Object.fromEntries(
+    Object.entries(process.env)
+      .map(([name, uri]) => [/^YT_PROXY_([A-Z]{2})$/.exec(name)?.[1].toLowerCase(), uri])
+      .filter(([region, uri]) => region && uri),
+  ),
+
   /** Public base URL of this service (behind a TLS-terminating proxy). */
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
 

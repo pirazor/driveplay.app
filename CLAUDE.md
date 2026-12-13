@@ -86,11 +86,17 @@ See `server/README.md` for endpoints. Key points:
   `/api/channels` with `status`.
 - `youtube.js` resolves with yt-dlp (`--js-runtimes node`, optional PO-token
   provider, cookies and proxy) and returns `{ error, code }` on failure.
+  `/api/youtube/channel` lists a channel's videos and `/api/youtube/live`
+  plays a channel like a TV channel (live now, else its latest broadcast).
+- A catalog entry with `"youtube": "@handle"` (CazéTV) is such a channel: its
+  `url` is never fetched, the player calls `resolveYouTubeChannel`. `"region"`
+  selects a country exit (`YT_PROXY_BR`) when one is configured; media
+  requests follow the exit that signed their URL (`rememberYouTubeExit`).
 - `http.js` — all upstream fetches; retries through `UPSTREAM_PROXY` for hosts
   that answer 401/403/451.
 
 `server/src/channels.json` and `src/data/channels.json` are the same catalog
-(taken from sefirox's channel list); keep them identical.
+(sefirox's channel list plus our own YouTube channels); keep them identical.
 
 ## Deployment
 
@@ -106,6 +112,10 @@ See `server/README.md` for endpoints. Key points:
 ## Things to keep in mind
 
 - No paid proxy is in use. Channels that geo-block the VPS show as offline.
+- YouTube sees the server in the US, so CazéTV shows only its worldwide
+  broadcasts; the Brazil-only ones need `YT_PROXY_BR` (a proxy exiting in
+  Brazil). Do not ask yt-dlp for translated listings (`youtube:lang=…`): it
+  loses `live_status` and view counts.
 - YouTube extraction from a datacenter IP can hit the bot check; cookies, if
   ever used, must come from a throwaway account and go in `YT_COOKIES_B64` only.
 - `HoldToConfirmButton`, `SafetyGate`, `SafetyContext`, `useVehicleMotion` are

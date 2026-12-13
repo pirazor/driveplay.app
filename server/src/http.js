@@ -53,6 +53,46 @@ const isYouTubeHost = (host) => /(^|\.)(googlevideo|youtube)\.com$/i.test(host);
 
 export const youtubeEgress = tube ? 'proxy' : 'direct';
 
+/** Per-country YouTube exits (YT_PROXY_BR, …) for channels a country keeps to itself. */
+const regionTubes = new Map(
+  Object.entries(config.ytRegionProxies).map(([region, uri]) => [
+    region,
+    new ProxyAgent({ uri, keepAliveTimeout: 30_000, headersTimeout: 20_000, bodyTimeout: 30_000 }),
+  ]),
+);
+export const youtubeRegions = [...regionTubes.keys()];
+export const youtubeProxyFor = (region) => config.ytRegionProxies[region] || youtubeProxyUrl;
+
+/**
+ * A signed media URL carries the address it was signed for (`ip=…` or
+ * `/ip/…/`). Extraction through a country exit records that address here, and
+ * every later request for such a URL leaves through the same exit.
+ */
+const signedFor = new Map(); // address -> region
+const signedAddress = (url) => {
+  const m = /[?&/]ip[=/]([^&/]+)/.exec(url);
+  try {
+    return m ? decodeURIComponent(m[1]) : '';
+  } catch {
+    return '';
+  }
+};
+
+export function rememberYouTubeExit(mediaUrl, region) {
+  const address = signedAddress(mediaUrl);
+  if (!address || !regionTubes.has(region)) return;
+  signedFor.set(address, region);
+  if (signedFor.size > 64) signedFor.delete(signedFor.keys().next().value);
+}
+
+function youtubeDispatcher(url) {
+  if (signedFor.size > 0) {
+    const exit = regionTubes.get(signedFor.get(signedAddress(url)));
+    if (exit) return exit;
+  }
+  return tube;
+}
+
 /** Hosts that refused the direct egress and are now routed via the proxy. */
 const regionalHosts = new Set();
 const GEO_STATUSES = new Set([401, 403, 451]);
@@ -73,7 +113,10 @@ export async function upstreamFetch(url, opts = {}) {
     headers: { 'User-Agent': config.upstreamUserAgent, Accept: '*/*', ...headers },
   };
 
-  if (tube && isYouTubeHost(host)) return undiciFetch(url, { ...init, dispatcher: tube });
+  if (isYouTubeHost(host)) {
+    const exit = youtubeDispatcher(url);
+    if (exit) return undiciFetch(url, { ...init, dispatcher: exit });
+  }
 
   const viaProxy = regional && (region || regionalHosts.has(host));
   if (viaProxy) return undiciFetch(url, { ...init, dispatcher: regional });

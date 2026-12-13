@@ -90,13 +90,25 @@ export interface ResolvedYouTube {
   height: number | null;
 }
 
+type StreamLimits = { maxHeight: number; maxFps: number | null };
+const limitsQuery = (opts: StreamLimits) => `h=${opts.maxHeight}&fps=${opts.maxFps ?? 60}`;
+
 /** Server-side extraction → stream URLs shaped for the canvas player. */
-export async function resolveYouTube(
-  videoId: string,
-  opts: { maxHeight: number; maxFps: number | null },
-): Promise<ResolvedYouTube> {
-  const q = `url=${encodeURIComponent(videoId)}&h=${opts.maxHeight}&fps=${opts.maxFps ?? 60}`;
-  const r = await getJson<ResolveResponse>(`/api/youtube/resolve?${q}`, 70_000);
+export async function resolveYouTube(videoId: string, opts: StreamLimits): Promise<ResolvedYouTube> {
+  const q = `url=${encodeURIComponent(videoId)}&${limitsQuery(opts)}`;
+  return toResolved(await getJson<ResolveResponse>(`/api/youtube/resolve?${q}`, 70_000));
+}
+
+/**
+ * A YouTube channel played as a TV channel: what it is broadcasting right now,
+ * or its latest finished broadcast when it is off air.
+ */
+export async function resolveYouTubeChannel(handle: string, opts: StreamLimits): Promise<ResolvedYouTube> {
+  const q = `channel=${encodeURIComponent(handle)}&${limitsQuery(opts)}`;
+  return toResolved(await getJson<ResolveResponse>(`/api/youtube/live?${q}`, 70_000));
+}
+
+function toResolved(r: ResolveResponse): ResolvedYouTube {
   const url = r.hlsUrl ?? r.videoUrl;
   if (!url) throw new BackendError('No playable stream was found for this video.', 'no_stream');
   return {
@@ -127,6 +139,18 @@ export async function searchYouTube(query: string, limit = 24): Promise<YouTubeV
   const data = await getJson<{ results: YouTubeVideo[] }>(
     `/api/youtube/search?q=${encodeURIComponent(query)}&limit=${limit}`,
     25_000,
+  );
+  return data.results ?? [];
+}
+
+/** `@handle` typed (or tapped) instead of search words: show that channel. */
+export const isChannelHandle = (query: string): boolean => /^@[\w.-]{3,30}$/.test(query);
+
+/** A channel's live broadcasts first, then its latest uploads and past broadcasts. */
+export async function channelVideos(handle: string): Promise<YouTubeVideo[]> {
+  const data = await getJson<{ results: YouTubeVideo[] }>(
+    `/api/youtube/channel?id=${encodeURIComponent(handle)}`,
+    40_000,
   );
   return data.results ?? [];
 }

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { MediaItem, YouTubeVideo } from '../data/types';
-import { searchYouTube, suggestYouTube } from '../player/proxyClient';
+import { channelVideos, isChannelHandle, searchYouTube, suggestYouTube } from '../player/proxyClient';
 import { usePlayer } from '../state/PlayerContext';
 import { recentVideosStore } from '../lib/library';
 import { Pressable } from '../components/Pressable';
 import { Chips } from '../components/Chips';
 
 // One-tap topics: typing on a car keyboard is slow, so most searches shouldn't need it.
+// A value that is a channel handle (`@…`) opens that channel instead of searching.
 const TOPICS = [
+  { value: '@CazeTV', label: 'CazéTV' },
   { value: 'popüler müzik', label: 'Music' },
   { value: 'haber canlı yayın', label: 'Live news' },
   { value: 'çizgi film', label: 'Kids' },
@@ -43,7 +45,7 @@ export function YouTubeScreen() {
     setError(null);
     inputRef.current?.blur(); // dismiss the on-screen keyboard
     try {
-      const list = await searchYouTube(q);
+      const list = isChannelHandle(q) ? await channelVideos(q) : await searchYouTube(q);
       if (seq !== searchSeq.current) return;
       memory.query = q;
       memory.results = list;

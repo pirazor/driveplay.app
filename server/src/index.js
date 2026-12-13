@@ -2,10 +2,10 @@ import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
 import { HttpError } from './security.js';
-import { hasRegionalEgress, youtubeEgress } from './http.js';
+import { hasRegionalEgress, youtubeEgress, youtubeRegions } from './http.js';
 import { handleHlsProxy } from './hlsProxy.js';
 import { handleChannels, startChannelMonitor } from './channels.js';
-import { handleSearch, handleSuggest, handleResolve, handleMediaProxy } from './youtube.js';
+import { handleSearch, handleSuggest, handleResolve, handleChannel, handleLive, handleMediaProxy } from './youtube.js';
 
 const app = express();
 app.set('trust proxy', true);
@@ -36,8 +36,9 @@ app.get('/health', (_req, res) =>
     ok: true,
     youtube: config.youtubeEnabled,
     youtubeEgress,
+    youtubeRegions,
     regionalEgress: hasRegionalEgress,
-    version: 7,
+    version: 8,
   }),
 );
 
@@ -50,6 +51,8 @@ if (config.youtubeEnabled) {
   app.get('/api/youtube/search', wrap(handleSearch));
   app.get('/api/youtube/suggest', wrap(handleSuggest));
   app.get('/api/youtube/resolve', wrap(handleResolve));
+  app.get('/api/youtube/channel', wrap(handleChannel));
+  app.get('/api/youtube/live', wrap(handleLive));
   app.get('/api/youtube/proxy', wrap(handleMediaProxy));
 } else {
   const disabled = (_req, res) => res.status(503).json({ error: 'YouTube subsystem disabled' });
