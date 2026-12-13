@@ -36,6 +36,11 @@ export function ChannelCard({ channel, favorite, onSelect, onToggleFavorite }: P
               Offline
             </span>
           )}
+          {channel.live && !down && (
+            <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[0.62rem] font-extrabold uppercase tracking-wide">
+              Live
+            </span>
+          )}
         </div>
       </Pressable>
       <Pressable

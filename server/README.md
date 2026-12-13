@@ -8,12 +8,14 @@ CORS, so the in-car player can download and decode the bytes itself.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/health` | `{ ok, youtube, regionalEgress, version }` |
+| GET | `/health` | `{ ok, youtube, youtubeEgress, youtubeRegions, regionalEgress, version }` |
 | GET | `/api/channels` | Channel catalog with live health (`up` / `down` / `unknown`) |
 | GET | `/api/track/proxy?url=<playlist or segment>[&tail=<s>]` | HLS proxy: playlists are rewritten to route back through here; segments/keys stream through with range support. `tail` cuts a live playlist to its newest segments. |
 | GET | `/api/youtube/search?q=…&limit=…` | YouTube search |
 | GET | `/api/youtube/suggest?q=…` | Search suggestions |
 | GET | `/api/youtube/resolve?id=<id>&h=720&fps=30` | Stream URLs for a video (H.264 video + AAC audio, muxed fallback, or HLS for live) |
+| GET | `/api/youtube/channel?id=@handle` | A channel's videos: live broadcasts first, then latest uploads and past broadcasts |
+| GET | `/api/youtube/live?channel=@handle&h=720&fps=30` | A YouTube channel as a TV channel: stream URLs (same shape as `resolve`) for what it is broadcasting now, or its latest finished broadcast when off air |
 | GET | `/api/youtube/proxy?url=<googlevideo url>` | YouTube media passthrough (range-aware, fetched upstream in bounded chunks) |
 
 ## Layout
@@ -30,6 +32,14 @@ CORS, so the in-car player can download and decode the bytes itself.
 
 `src/channels.json` is the same file as the frontend's `src/data/channels.json`;
 the app shows its bundled copy instantly and then swaps in `/api/channels`.
+
+### YouTube channels in the catalog
+
+An entry with `"youtube": "@handle"` is a YouTube channel shown as a Live TV
+tile (CazéTV is the first). Its `url` is not fetched; the app plays it through
+`/api/youtube/live`, and `/api/channels` adds `live` (on air now) to it.
+`"region": "br"` names the country whose YouTube the channel belongs to — see
+"Country-only broadcasts" below.
 
 ## Run locally
 
@@ -71,4 +81,13 @@ Configuration is by environment variable — see `.env.example`.
   shows `youtubeEgress`. `/api/youtube/resolve` reports the reason as
   `{ error, code }` with `code` one of `bot_check`, `restricted`,
   `unavailable`, `timeout`, `extract_failed`.
+- **Country-only broadcasts.** YouTube hides a channel's home-country-only
+  broadcasts (most of CazéTV's big rights) from every other country, in the
+  listing as well as in playback, and it goes by where the request leaves
+  from. Set `YT_PROXY_BR` (any `YT_PROXY_<CC>`) to an HTTP proxy that exits in
+  that country and channels marked `"region": "br"` are listed, extracted and
+  streamed through it; a video another exit reports as country-blocked is
+  retried through it as well. Without it those channels use the normal exit
+  and show only their worldwide broadcasts. WARP does not help here: it exits
+  in the server's own country.
 - **SSRF.** Only public http(s) hosts are fetched (`src/security.js`).

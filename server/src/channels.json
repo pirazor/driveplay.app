@@ -224,6 +224,15 @@
   "logo": "https://sefirox.com/images/logos/ASPOR.png"
  },
  {
+  "id": "cazetv",
+  "name": "CazéTV",
+  "group": "Sports",
+  "url": "https://www.youtube.com/@CazeTV/live",
+  "logo": "https://yt3.googleusercontent.com/Zm3t3pgNIYY1HgkWYaWmU3E--oljMiWqX_2Ig4zkxziTkP3VOR9TGUmgJAPu7XrhP06ebxDg=s240-c-k-c0x00ffffff-no-rj",
+  "youtube": "@CazeTV",
+  "region": "br"
+ },
+ {
   "id": "dream-turk",
   "name": "DREAM TURK",
   "group": "Music",

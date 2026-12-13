@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { config } from './config.js';
 import { assertSafeUrl, HttpError } from './security.js';
-import { upstreamFetch, abortOnClose, youtubeProxyUrl } from './http.js';
+import { upstreamFetch, abortOnClose, youtubeProxyFor, youtubeRegions, rememberYouTubeExit } from './http.js';
 import { installYouTubeRuntime } from './youtubeRuntime.js';
 
 /**
@@ -15,6 +15,8 @@ import { installYouTubeRuntime } from './youtubeRuntime.js';
  *    URLs shaped for the in-car canvas player: an H.264 video-only stream
  *    capped to the requested height + an AAC audio stream, a muxed 360p
  *    fallback, or an HLS playlist for live broadcasts.
+ *  - CHANNEL / LIVE: a YouTube channel as a TV channel — its broadcasts and
+ *    uploads (yt-dlp tab listing), and "whatever it is showing right now".
  *  - PROXY: range-aware passthrough of the resolved googlevideo media (those
  *    URLs are bound to this server's IP, and need CORS to be decoded in-page).
  */
@@ -76,14 +78,15 @@ function ytdlp(args, timeoutMs = 45_000) {
   });
 }
 
-function commonArgs() {
+function commonArgs(region = '') {
   const args = ['--no-warnings', '--no-playlist', '--socket-timeout', '15'];
   if (config.ytJsRuntime) args.push('--js-runtimes', config.ytJsRuntime);
   if (config.potBaseUrl) {
     args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${config.potBaseUrl}`);
   }
   if (existsSync(config.cookiesFile)) args.push('--cookies', config.cookiesFile);
-  if (youtubeProxyUrl) args.push('--proxy', youtubeProxyUrl);
+  const proxy = youtubeProxyFor(region);
+  if (proxy) args.push('--proxy', proxy);
   return args;
 }
 
@@ -107,6 +110,14 @@ const failCache = new Map(); // videoId -> { at, error }
 
 /** YouTube refusing this address outright: no other client set will get through. */
 const isBotWall = (err) => /not a bot|Sign in to confirm/i.test(err?.message ?? '');
+/** The video is kept to certain countries and this exit is not in one of them. */
+const isGeoBlock = (err) => /in your (country|region|location)|geo.?(restrict|block)/i.test(err?.message ?? '');
+
+/**
+ * Videos listed through a country exit (a channel marked `region`) are
+ * extracted through the same one: videoId -> region.
+ */
+const videoRegion = new Map();
 
 /**
  * Client sets to try in order. The first is yt-dlp's default (or YTDLP_CLIENTS);
@@ -116,6 +127,26 @@ const isBotWall = (err) => /not a bot|Sign in to confirm/i.test(err?.message ?? 
 function clientAttempts() {
   const first = config.ytClients;
   return [first, 'android_vr,web_embedded,tv'].filter((c, i, a) => a.indexOf(c) === i);
+}
+
+/** One extraction through one exit, trying each client set. */
+async function extractVia(videoId, region) {
+  const watch = `https://www.youtube.com/watch?v=${videoId}`;
+  let lastError;
+  for (const clients of clientAttempts()) {
+    const args = ['-J', ...commonArgs(region)];
+    if (clients) args.push('--extractor-args', `youtube:player_client=${clients}`);
+    args.push(watch);
+    try {
+      const meta = JSON.parse(await ytdlp(args));
+      if (Array.isArray(meta.formats) && meta.formats.some((f) => f.url)) return meta;
+      lastError = new Error('No playable formats returned');
+    } catch (e) {
+      lastError = e;
+      if (isBotWall(e) || isGeoBlock(e)) break;
+    }
+  }
+  throw lastError;
 }
 
 async function extractMeta(videoId) {
@@ -128,27 +159,28 @@ async function extractMeta(videoId) {
   if (inflight.has(videoId)) return inflight.get(videoId);
 
   const run = (async () => {
-    const watch = `https://www.youtube.com/watch?v=${videoId}`;
-    let lastError;
     const began = Date.now();
-    for (const clients of clientAttempts()) {
-      const args = ['-J', ...commonArgs()];
-      if (clients) args.push('--extractor-args', `youtube:player_client=${clients}`);
-      args.push(watch);
+    // The exit this video was listed through first; the other countries' exits
+    // only when YouTube says the video is not shown where we asked from.
+    const known = videoRegion.get(videoId) ?? '';
+    const exits = [known, '', ...youtubeRegions].filter((r, i, a) => a.indexOf(r) === i);
+    let lastError;
+    for (const [i, region] of exits.entries()) {
+      if (i > 0 && !isGeoBlock(lastError)) break;
       try {
-        const meta = JSON.parse(await ytdlp(args));
-        if (Array.isArray(meta.formats) && meta.formats.some((f) => f.url)) {
-          metaCache.set(videoId, { at: Date.now(), meta });
-          settlingUntil = Date.now() + SETTLE_MS;
-          const took = Date.now() - began;
-          if (took > 8000) console.warn(`youtube: slow extraction of ${videoId} (${took} ms)`);
-          if (metaCache.size > 200) metaCache.delete(metaCache.keys().next().value);
-          return meta;
+        const meta = await extractVia(videoId, region);
+        if (region) {
+          videoRegion.set(videoId, region);
+          for (const f of meta.formats) if (f.url) rememberYouTubeExit(f.url, region);
         }
-        lastError = new Error('No playable formats returned');
+        metaCache.set(videoId, { at: Date.now(), meta });
+        settlingUntil = Date.now() + SETTLE_MS;
+        const took = Date.now() - began;
+        if (took > 8000) console.warn(`youtube: slow extraction of ${videoId} (${took} ms)`);
+        if (metaCache.size > 200) metaCache.delete(metaCache.keys().next().value);
+        return meta;
       } catch (e) {
         lastError = e;
-        if (isBotWall(e)) break;
       }
     }
     console.warn(`youtube: extraction of ${videoId} failed after ${Date.now() - began} ms: ${String(lastError?.message).slice(0, 160)}`);
@@ -172,6 +204,9 @@ function describeFailure(err) {
       code: 'bot_check',
       message: 'YouTube is asking this server to sign in (bot check). Try again, or try another video.',
     };
+  }
+  if (isGeoBlock(err)) {
+    return { code: 'geo_blocked', message: 'YouTube only shows this video in its home country.' };
   }
   if (/private video|members-only|age-restricted|confirm your age/i.test(msg)) {
     return { code: 'restricted', message: 'This video is private or age-restricted.' };
@@ -234,13 +269,22 @@ function pickFormats(meta, { maxHeight, maxFps, codec }) {
   return { progressive, videoOnly, audioOnly, hls };
 }
 
-/**
- * GET /api/youtube/resolve?url=<watch url or id>&h=<max height>&fps=<max fps>&codec=avc|vp9
- */
-export async function handleResolve(req, res) {
-  const videoId = videoIdFromInput(String(req.query.url ?? req.query.id ?? ''));
-  if (!videoId) throw new HttpError(400, 'Invalid video id/url');
+/** A failure the player can show: `{ error, code }` with the given status. */
+class ResolveError extends Error {
+  constructor(status, message, code) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
+function sendResolveError(res, e) {
+  if (!(e instanceof ResolveError)) throw e;
+  res.status(e.status).json({ error: e.message, code: e.code });
+}
+
+/** Stream URLs for one video, shaped by the request's `h`, `fps` and `codec`. */
+async function resolveStreams(req, videoId) {
   const maxHeight = Math.min(Math.max(Number(req.query.h) || 720, 240), 1080);
   const maxFps = Math.min(Math.max(Number(req.query.fps) || 30, 24), 60);
   const codec = req.query.codec === 'vp9' ? 'vp9' : 'avc';
@@ -250,8 +294,7 @@ export async function handleResolve(req, res) {
     meta = await extractMeta(videoId);
   } catch (e) {
     const failure = describeFailure(e);
-    res.status(502).json({ error: failure.message, code: failure.code });
-    return;
+    throw new ResolveError(502, failure.message, failure.code);
   }
 
   const base = baseUrlFromReq(req);
@@ -271,7 +314,7 @@ export async function handleResolve(req, res) {
   };
 
   if (isLive) {
-    if (!hls) throw new HttpError(502, 'This live stream has no playable HLS variant');
+    if (!hls) throw new ResolveError(502, 'This live stream has no playable HLS variant', 'extract_failed');
     Object.assign(out, { hlsUrl: playlist(hls.url), height: hls.height ?? null });
   } else {
     const adaptive = videoOnly && audioOnly && (videoOnly.height || 0) > (progressive?.height || 0);
@@ -293,14 +336,199 @@ export async function handleResolve(req, res) {
     } else if (hls) {
       Object.assign(out, { hlsUrl: playlist(hls.url), height: hls.height ?? null });
     } else {
-      throw new HttpError(502, 'No playable YouTube formats found');
+      throw new ResolveError(502, 'No playable YouTube formats found', 'extract_failed');
     }
     // Always offer the muxed stream too: it is what a plain <video> can play.
     if (progressive) out.progressiveUrl = media(progressive.url);
   }
+  return out;
+}
 
+/**
+ * GET /api/youtube/resolve?url=<watch url or id>&h=<max height>&fps=<max fps>&codec=avc|vp9
+ */
+export async function handleResolve(req, res) {
+  const videoId = videoIdFromInput(String(req.query.url ?? req.query.id ?? ''));
+  if (!videoId) throw new HttpError(400, 'Invalid video id/url');
   res.set('Cache-Control', 'no-store');
-  res.json(out);
+  try {
+    res.json(await resolveStreams(req, videoId));
+  } catch (e) {
+    sendResolveError(res, e);
+  }
+}
+
+/* ---------------------------------------------------------------- channels */
+
+const CHANNEL_REF = /^(@[\w.-]{3,30}|UC[\w-]{22})$/;
+const FEED_FRESH = 2 * 60_000;
+const FEED_STALE = 20 * 60_000;
+const feedCache = new Map(); // channel -> { at, feed }
+const feedInflight = new Map(); // channel -> Promise<feed>
+const channelRegion = new Map(); // channel (lower case) -> region
+
+/** Catalog channels declare the country their YouTube broadcasts are shown in. */
+export function setChannelRegion(channel, region) {
+  if (region) channelRegion.set(channel.toLowerCase(), region.toLowerCase());
+}
+
+const HIDDEN = new Set(['private', 'premium_only', 'subscriber_only', 'needs_auth']);
+
+function clock(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+  const s = Math.floor(seconds);
+  const m = String(Math.floor((s % 3600) / 60));
+  const sec = String(s % 60).padStart(2, '0');
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${m.padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+function compact(n) {
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  if (n < 1000) return String(n);
+  const [value, unit] = n < 1e6 ? [n / 1e3, 'K'] : n < 1e9 ? [n / 1e6, 'M'] : [n / 1e9, 'B'];
+  return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)}${unit}`;
+}
+
+/** One tab of a channel (`streams` = broadcasts, `videos` = uploads), newest first. */
+async function listTab(channel, tab, limit, region) {
+  const page = `https://www.youtube.com/${channel.startsWith('@') ? channel : `channel/${channel}`}/${tab}`;
+  const args = ['-J', '--flat-playlist', '--playlist-end', String(limit), ...commonArgs(region), page];
+  const data = JSON.parse(await ytdlp(args, 30_000));
+  return {
+    name: data.channel ?? data.uploader ?? '',
+    entries: (data.entries ?? []).filter(
+      (e) => e?.id && e.live_status !== 'is_upcoming' && !HIDDEN.has(e.availability),
+    ),
+  };
+}
+
+async function loadFeed(channel) {
+  const region = channelRegion.get(channel.toLowerCase()) ?? '';
+  const [streams, uploads] = await Promise.allSettled([
+    listTab(channel, 'streams', 16, region),
+    listTab(channel, 'videos', 18, region),
+  ]);
+  // A channel may lack either tab; it is only a failure when neither answers.
+  if (streams.status === 'rejected' && uploads.status === 'rejected') throw streams.reason;
+  const tabs = [streams, uploads].map((t) => (t.status === 'fulfilled' ? t.value : { name: '', entries: [] }));
+  const name = tabs[0].name || tabs[1].name || channel;
+
+  const toVideo = (e) => {
+    if (region) {
+      videoRegion.set(e.id, region);
+      if (videoRegion.size > 2000) videoRegion.delete(videoRegion.keys().next().value);
+    }
+    const isLive = e.live_status === 'is_live';
+    const viewers = compact(isLive ? e.concurrent_view_count : e.view_count);
+    return {
+      videoId: e.id,
+      title: e.title ?? 'Untitled',
+      channel: name,
+      thumbnail: thumb(e.id),
+      duration: isLive ? undefined : clock(e.duration),
+      views: viewers && (isLive ? `${viewers} watching` : viewers),
+      isLive,
+    };
+  };
+  const onAir = (e) => e.live_status === 'is_live';
+  return {
+    channel: name,
+    // The most-watched broadcast first when YouTube tells us; its own order otherwise.
+    live: tabs[0].entries
+      .filter(onAir)
+      .sort((a, b) => (b.concurrent_view_count || 0) - (a.concurrent_view_count || 0))
+      .map(toVideo),
+    replays: tabs[0].entries.filter((e) => !onAir(e)).map(toVideo),
+    videos: tabs[1].entries.filter((e) => !onAir(e)).map(toVideo),
+  };
+}
+
+/**
+ * A channel's broadcasts and uploads. Answers from memory while the listing is
+ * recent, and refreshes in the background when it is getting old, so a tap on
+ * the channel never waits for YouTube twice.
+ */
+export async function channelFeed(channel) {
+  if (!CHANNEL_REF.test(channel)) throw new HttpError(400, 'Invalid channel');
+  const key = channel.toLowerCase();
+  const refresh = () => {
+    if (!feedInflight.has(key)) {
+      const run = loadFeed(channel)
+        .then((feed) => {
+          feedCache.set(key, { at: Date.now(), feed });
+          if (feedCache.size > 100) feedCache.delete(feedCache.keys().next().value);
+          return feed;
+        })
+        .finally(() => feedInflight.delete(key));
+      feedInflight.set(key, run);
+    }
+    return feedInflight.get(key);
+  };
+  const cached = feedCache.get(key);
+  const age = cached ? Date.now() - cached.at : Infinity;
+  if (age < FEED_FRESH) return cached.feed;
+  if (age < FEED_STALE) {
+    refresh().catch(() => {});
+    return cached.feed;
+  }
+  return refresh();
+}
+
+const feedFailure = (e) => {
+  if (e instanceof HttpError) return e;
+  const failure = describeFailure(e);
+  return new ResolveError(502, failure.code === 'extract_failed' ? 'Could not read this YouTube channel.' : failure.message, failure.code);
+};
+
+/** GET /api/youtube/channel?id=@handle → { channel, live, results } (live first) */
+export async function handleChannel(req, res) {
+  let feed;
+  try {
+    feed = await channelFeed(String(req.query.id ?? '').trim());
+  } catch (e) {
+    return sendResolveError(res, feedFailure(e));
+  }
+  const seen = new Set();
+  const results = [...feed.live, ...feed.videos, ...feed.replays].filter(
+    (v) => !seen.has(v.videoId) && seen.add(v.videoId),
+  );
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({ channel: feed.channel, live: feed.live.length, results });
+}
+
+/**
+ * GET /api/youtube/live?channel=@handle&h=…&fps=… — the channel as a TV
+ * channel: stream URLs (same shape as /resolve) for what it is broadcasting
+ * now, or for its latest finished broadcast when it is off air.
+ */
+export async function handleLive(req, res) {
+  res.set('Cache-Control', 'no-store');
+  try {
+    let feed;
+    try {
+      feed = await channelFeed(String(req.query.channel ?? '').trim());
+    } catch (e) {
+      throw feedFailure(e);
+    }
+    const candidates = [...feed.live, ...feed.replays].slice(0, 3);
+    if (candidates.length === 0) {
+      throw new ResolveError(404, `${feed.channel} has no broadcasts to show right now.`, 'off_air');
+    }
+    let lastError;
+    for (const video of candidates) {
+      try {
+        res.json(await resolveStreams(req, video.videoId));
+        return;
+      } catch (e) {
+        lastError = e;
+        // The server's own trouble will not be different for the next video.
+        if (e.code === 'bot_check' || e.code === 'timeout') break;
+      }
+    }
+    throw lastError;
+  } catch (e) {
+    sendResolveError(res, e);
+  }
 }
 
 /* ------------------------------------------------------------------ search */

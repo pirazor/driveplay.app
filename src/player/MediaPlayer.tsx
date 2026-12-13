@@ -22,7 +22,7 @@ import { Pressable } from '../components/Pressable';
 import { ChannelLogo } from '../components/ChannelLogo';
 import type { PlaybackEngine } from './engine';
 import { chooseEngine, createEngine } from './createEngine';
-import { BackendError, channelStream, prefetchYouTube, resolveYouTube } from './proxyClient';
+import { BackendError, channelStream, prefetchYouTube, resolveYouTube, resolveYouTubeChannel } from './proxyClient';
 
 interface Props {
   item: MediaItem;
@@ -63,8 +63,12 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
 
   const key = itemKey(item);
   const isChannel = item.kind === 'channel';
+  /** A YouTube channel shown as a TV channel: the backend picks what it is showing. */
+  const tubeChannel = item.kind === 'channel' ? item.channel.youtube : undefined;
+  const [showing, setShowing] = useState<{ title: string; live: boolean } | null>(null);
   const title = itemTitle(item);
-  const subtitle = isChannel ? item.channel.group : item.video.channel;
+  const subtitle = showing?.title ?? (isChannel ? item.channel.group : item.video.channel);
+  const live = isChannel ? (tubeChannel ? Boolean(showing?.live) : true) : Boolean(item.video.isLive);
   const canStep = queue.length > 1;
 
   // A new item starts from the default engine again.
@@ -86,7 +90,8 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
     setError(null);
     setTime(null);
     setHeight(null);
-    setStatus(isChannel ? 'loading' : 'resolving');
+    setShowing(null);
+    setStatus(isChannel && !tubeChannel ? 'loading' : 'resolving');
 
     const settings = settingsStore.get();
     const profile = resolveProfile(settings);
@@ -97,7 +102,12 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
       const engineReady = createEngine(kind);
       engineReady.catch(() => {});
       let stream: StreamSpec;
-      if (item.kind === 'channel') {
+      if (item.kind === 'channel' && item.channel.youtube) {
+        rememberChannel(item.channel.id);
+        const resolved = await resolveYouTubeChannel(item.channel.youtube, profile);
+        stream = resolved.stream;
+        if (!cancelled) setShowing({ title: resolved.title, live: stream.live });
+      } else if (item.kind === 'channel') {
         stream = channelStream(item.channel);
         rememberChannel(item.channel.id);
       } else {
@@ -239,7 +249,7 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, canStep, onStep, status === 'embed']);
+  }, [key, subtitle, canStep, onStep, status === 'embed']);
   useEffect(() => setMediaSessionPlaying(status === 'playing'), [status]);
   useEffect(() => releaseMediaSession, []);
 
@@ -349,7 +359,7 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
             <p className="text-base font-semibold leading-snug">
               {isChannel ? `${title} isn't available right now` : "This video couldn't be played"}
             </p>
-            <p className="clamp-2 text-sm leading-snug text-white/55">{explain(error, isChannel)}</p>
+            <p className="clamp-2 text-sm leading-snug text-white/55">{explain(error, isChannel && !tubeChannel, !isChannel)}</p>
             <div className="flex flex-wrap justify-center gap-2 pt-1">
               <Pressable onPress={retry} className="h-12 rounded-full bg-white px-6 text-sm font-bold text-black active:bg-white/80">
                 Try again
@@ -392,7 +402,7 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
         {height ? (
           <span className="shrink-0 rounded-md bg-white/[0.14] px-2 py-1 text-xs font-bold tabular-nums text-white/75">{height}p</span>
         ) : null}
-        {(isChannel || item.video.isLive) && (
+        {live && (
           <span className="flex shrink-0 items-center gap-1.5 rounded-md bg-red-600 px-2 py-1 text-xs font-extrabold tracking-wide">
             <span className="h-1.5 w-1.5 rounded-full bg-white" /> LIVE
           </span>
@@ -539,11 +549,16 @@ function SeekBar({ current, duration, onSeek }: { current: number; duration: num
 }
 
 /** Turns a failure into one sentence a passenger can act on. */
-function explain(error: { message: string; code?: string }, isChannel: boolean): string {
-  if (isChannel) return 'The broadcaster is not sending this stream to us at the moment. Try another channel.';
+function explain(error: { message: string; code?: string }, isBroadcast: boolean, canEmbed: boolean): string {
+  if (isBroadcast) return 'The broadcaster is not sending this stream to us at the moment. Try another channel.';
+  const fallback = canEmbed ? 'Try again, or use the YouTube player while parked.' : 'Try again in a moment.';
   switch (error.code) {
+    case 'off_air':
+      return 'This channel has no broadcast to show at the moment. Try again later.';
+    case 'geo_blocked':
+      return 'YouTube only shows this one inside its home country.';
     case 'bot_check':
-      return 'YouTube asked our server to sign in for this one. Try again, or use the YouTube player while parked.';
+      return `YouTube asked our server to sign in for this one. ${fallback}`;
     case 'restricted':
       return 'This video is age- or region-restricted.';
     case 'unavailable':
@@ -553,7 +568,7 @@ function explain(error: { message: string; code?: string }, isChannel: boolean):
     default:
       return /server|reach|network|fetch/i.test(error.message)
         ? 'The media server could not be reached. Check the connection and try again.'
-        : 'YouTube did not return a playable stream. Try again, or use the YouTube player while parked.';
+        : `YouTube did not return a playable stream. ${fallback}`;
   }
 }
 
