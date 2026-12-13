@@ -8,7 +8,7 @@ CORS, so the in-car player can download and decode the bytes itself.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/health` | `{ ok, youtube, youtubeEgress, youtubeRegions, regionalEgress, version }` |
+| GET | `/health` | `{ ok, youtube, youtubeEgress, youtubeRegions, regionalEgress, version, commit }` |
 | GET | `/api/channels` | Channel catalog with live health (`up` / `down` / `unknown`) |
 | GET | `/api/track/proxy?url=<playlist or segment>[&tail=<s>]` | HLS proxy: playlists are rewritten to route back through here; segments/keys stream through with range support. `tail` cuts a live playlist to its newest segments. |
 | GET | `/api/youtube/search?q=…&limit=…` | YouTube search |
@@ -29,6 +29,7 @@ CORS, so the in-car player can download and decode the bytes itself.
 | `src/youtube.js` | Search / suggest / resolve (yt-dlp) / media proxy |
 | `src/http.js` | Keep-alive upstream client, optional regional egress with auto-fallback |
 | `src/security.js` | SSRF guard (public http(s) hosts only) |
+| `deploy/supervise.sh` | Runs the server from `main` and switches to new pushes |
 
 `src/channels.json` is the same file as the frontend's `src/data/channels.json`;
 the app shows its bundled copy instantly and then swaps in `/api/channels`.
@@ -57,11 +58,20 @@ server from the browser console: `localStorage.setItem('mediaApiBase','http://lo
 `deploy/docker-compose.traefik.yml` is the production file (Hostinger VPS,
 behind the n8n template's Traefik). It runs two containers:
 
-- `media-proxy` — `node:22-slim`; clones this repo's `main` at start-up and runs `server/`.
+- `media-proxy` — `node:22-slim`; runs `server/` from this repo's `main` and keeps following it.
 - `pot` — the bgutil PO-token provider yt-dlp uses for YouTube.
+- `warp` — the YouTube egress.
 
-To ship a backend change: push to `main`, then **recreate** the project (a
-restart keeps the old clone). A `Dockerfile` is also provided for hosts that
+To ship a backend change: push to `main`. `deploy/supervise.sh` runs inside
+the container, asks GitHub every two minutes where `main` is, and when
+`server/` has changed it installs the new code next to the running one, starts
+it once on a spare port to prove it boots, and switches (about a second of
+downtime). A release that fails to install or boot is skipped and the running
+one stays up; a push that does not touch `server/` does nothing. `/health`
+reports the `commit` being served, and the container log records every switch.
+
+Only a change to the compose file (an environment variable, an image) needs
+the project redeployed by hand. A `Dockerfile` is also provided for hosts that
 build images.
 
 Configuration is by environment variable — see `.env.example`.
