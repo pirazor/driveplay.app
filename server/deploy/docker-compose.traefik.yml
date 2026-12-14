@@ -2,9 +2,11 @@
 # n8n VPS template). This is the file deployed as the `driveplay-proxy` Docker
 # project on the VPS.
 #
-# It does not build an image: the container clones this repo's `main` branch at
-# start-up and runs `server/` from it. To ship a backend change, push to `main`
-# and recreate the project (a plain restart keeps the old code).
+# It does not build an image: the container runs `server/` straight from this
+# repo's `main` branch and follows it (`server/deploy/supervise.sh`): a push
+# that changes `server/` is installed, checked and switched to within a couple
+# of minutes, with no action here. Only a change to THIS file (a new
+# environment variable, another image) needs the project updated by hand.
 #
 # Match these to your Traefik:
 #   - the certresolver name   (Hostinger n8n template: mytlschallenge)
@@ -57,23 +59,18 @@ services:
         chmod +x /usr/local/bin/yt-dlp
         mkdir -p /etc/yt-dlp/plugins
         wget -q -O /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/latest/download/bgutil-ytdlp-pot-provider.zip || echo ">>> PO-token plugin download failed (continuing without it)"
-        if [ ! -f /app/src/index.js ]; then
-          echo ">>> cloning driveplay server from GitHub main"
-          git clone --depth 1 -b main https://github.com/pirazor/driveplay.app.git /tmp/repo
-          cp -r /tmp/repo/server/. /app/
-          rm -rf /tmp/repo
-        fi
         if [ -n "$$YT_COOKIES_B64" ]; then
           echo "$$YT_COOKIES_B64" | base64 -d > /app/cookies.txt
           echo ">>> cookies installed"
         else
           echo ">>> no cookies provided (YouTube will use anonymous extraction)"
         fi
-        echo ">>> npm install"
-        npm install --omit=dev
         echo ">>> yt-dlp version:" && yt-dlp --version
-        echo ">>> starting media-proxy"
-        node src/index.js
+        # From here the supervisor owns the code: it installs `server/` from
+        # main, runs it, and switches to new pushes on its own.
+        rm -rf /opt/driveplay/boot
+        git clone -q --depth 1 -b main https://github.com/pirazor/driveplay.app.git /opt/driveplay/boot
+        exec sh /opt/driveplay/boot/server/deploy/supervise.sh
     networks:
       - n8n_default
       - internal

@@ -39,6 +39,8 @@ app.get('/health', (_req, res) =>
     youtubeRegions,
     regionalEgress: hasRegionalEgress,
     version: 8,
+    // The commit of `main` this is running (set by deploy/supervise.sh).
+    commit: process.env.RELEASE_REV?.slice(0, 7) ?? null,
   }),
 );
 

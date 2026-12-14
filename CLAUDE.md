@@ -105,9 +105,15 @@ See `server/README.md` for endpoints. Key points:
   `driveplay-app` branch).
 - **Backend** runs on a Hostinger VPS at
   https://media.srv1473374.hstgr.cloud as the Docker project `driveplay-proxy`
-  (`server/deploy/docker-compose.traefik.yml`). The container clones `main` at
-  start-up, so: push first, then recreate the project with the Hostinger VPS
-  MCP tool. A plain restart keeps the old code.
+  (`server/deploy/docker-compose.traefik.yml`). It follows `main` by itself:
+  `server/deploy/supervise.sh` checks GitHub every two minutes and, when
+  `server/` has changed, installs the new code, proves it boots on a spare
+  port, then switches (a release that fails keeps the old one running). So
+  shipping the backend is also just a push to `main`; `/health` shows the
+  running `commit`. Only a change to the compose file itself (environment
+  variables, images) needs the project redeployed with the Hostinger MCP tool
+  (`vps_docker_create` with the same project name; VM 1473374 — the connector
+  must be signed in to the VPS account, not the website one).
 
 ## Things to keep in mind
 
