@@ -97,6 +97,7 @@ const LIVE_TTL = 3 * 60_000;
 const metaCache = new Map(); // videoId -> { at, meta }
 const inflight = new Map(); // videoId -> Promise<meta>
 const FAIL_TTL = 60_000;
+const FRESH_REUSE = 15_000; // a fresh extraction this recent is fresh enough
 
 /**
  * Stream URLs answer 403 for the first seconds after extraction (measured:
@@ -130,7 +131,7 @@ function clientAttempts() {
 }
 
 /** One extraction through one exit, trying each client set. */
-async function extractVia(videoId, region) {
+async function extractVia(videoId, region, retried = false) {
   const watch = `https://www.youtube.com/watch?v=${videoId}`;
   let lastError;
   for (const clients of clientAttempts()) {
@@ -146,16 +147,41 @@ async function extractVia(videoId, region) {
       if (isBotWall(e) || isGeoBlock(e)) break;
     }
   }
+  // A dropped connection on the way out (the egress proxy hiccuped) says
+  // nothing about the video: give it one more go before reporting a failure.
+  if (isTransient(lastError) && !retried) {
+    await sleep(1500);
+    return extractVia(videoId, region, true);
+  }
   throw lastError;
 }
 
-async function extractMeta(videoId) {
+/** YouTube's answer about the video itself: asking again changes nothing. */
+const isFinal = (err) =>
+  /private video|members-only|age-restricted|confirm your age|not available|unavailable|removed|terminated/i.test(
+    err?.message ?? '',
+  );
+/** The request failed on the way (proxy, connection, YouTube's 5xx), not on its merits. */
+const isTransient = (err) =>
+  !isFinal(err) &&
+  !isBotWall(err) &&
+  !isGeoBlock(err) &&
+  /proxy|connect|reset|refused|network|temporar|timed? ?out|EOF|HTTP Error 5\d\d|Unable to download|No playable formats/i.test(
+    err?.message ?? '',
+  ) &&
+  !/yt-dlp timed out/.test(err?.message ?? '');
+
+/**
+ * `fresh`: the player is recovering from URLs that stopped working (or from a
+ * failed extraction), so the remembered result is not good enough: extract
+ * again, unless that was done moments ago.
+ */
+async function extractMeta(videoId, { fresh = false } = {}) {
   const cached = metaCache.get(videoId);
-  if (cached && Date.now() - cached.at < (cached.meta.is_live ? LIVE_TTL : META_TTL)) {
-    return cached.meta;
-  }
+  const maxAge = fresh ? FRESH_REUSE : cached?.meta.is_live ? LIVE_TTL : META_TTL;
+  if (cached && Date.now() - cached.at < maxAge) return cached.meta;
   const failed = failCache.get(videoId);
-  if (failed && Date.now() - failed.at < FAIL_TTL) throw failed.error;
+  if (!fresh && failed && Date.now() - failed.at < FAIL_TTL) throw failed.error;
   if (inflight.has(videoId)) return inflight.get(videoId);
 
   const run = (async () => {
@@ -291,7 +317,7 @@ async function resolveStreams(req, videoId) {
 
   let meta;
   try {
-    meta = await extractMeta(videoId);
+    meta = await extractMeta(videoId, { fresh: req.query.fresh === '1' });
   } catch (e) {
     const failure = describeFailure(e);
     throw new ResolveError(502, failure.message, failure.code);
@@ -345,7 +371,10 @@ async function resolveStreams(req, videoId) {
 }
 
 /**
- * GET /api/youtube/resolve?url=<watch url or id>&h=<max height>&fps=<max fps>&codec=avc|vp9
+ * GET /api/youtube/resolve?url=<watch url or id>&h=<max height>&fps=<max fps>&codec=avc|vp9[&fresh=1]
+ *
+ * `fresh=1` (the player recovering from a stream that stopped working):
+ * extract again instead of answering from memory.
  */
 export async function handleResolve(req, res) {
   const videoId = videoIdFromInput(String(req.query.url ?? req.query.id ?? ''));
@@ -632,22 +661,43 @@ export async function handleMediaProxy(req, res) {
   let pos = start;
   let end = requestedEnd;
   let headersSent = false;
+  // Failures in a row. Anything between here and googlevideo (the egress
+  // proxy, a reset connection, a 403/5xx flap) is retried and the response
+  // resumes at the byte it broke off at, so the player never sees it.
+  let failures = 0;
+  const retry = async () => {
+    if (signal.aborted || ++failures > MEDIA_RETRIES) return false;
+    await sleep(400 * failures);
+    return !signal.aborted;
+  };
+  const giveUp = (status) => {
+    if (!headersSent) res.status(status).json({ error: `Upstream responded ${status}` });
+    else res.destroy();
+  };
   try {
     for (;;) {
       const chunkEnd = end === null ? pos + MEDIA_CHUNK - 1 : Math.min(pos + MEDIA_CHUNK - 1, end);
       const fetchChunk = () =>
         upstreamFetch(target.toString(), { headers: { Range: `bytes=${pos}-${chunkEnd}` }, signal });
-      let upstream = await fetchChunk();
-      while (upstream.status === 403 && !headersSent && Date.now() < settlingUntil && !signal.aborted) {
-        upstream.body?.cancel().catch(() => {});
-        await sleep(400);
+      let upstream;
+      try {
         upstream = await fetchChunk();
+        while (upstream.status === 403 && !headersSent && Date.now() < settlingUntil && !signal.aborted) {
+          upstream.body?.cancel().catch(() => {});
+          await sleep(400);
+          upstream = await fetchChunk();
+        }
+      } catch (e) {
+        if (await retry()) continue;
+        throw e;
       }
       if (upstream.status !== 206 && upstream.status !== 200) {
         upstream.body?.cancel().catch(() => {});
-        if (!headersSent) res.status(upstream.status).json({ error: `Upstream responded ${upstream.status}` });
-        else res.destroy();
-        return;
+        // 416 and the like are answers; 403 / 429 / 5xx are often a passing state.
+        const passing = upstream.status === 403 || upstream.status === 429 || upstream.status >= 500;
+        if (passing && (await retry())) continue;
+        if (passing) console.warn(`youtube: media ${upstream.status} after ${MEDIA_RETRIES} retries`);
+        return giveUp(upstream.status);
       }
 
       const total = Number(/\/(\d+)\s*$/.exec(upstream.headers.get('content-range') ?? '')?.[1]);
@@ -673,15 +723,27 @@ export async function handleMediaProxy(req, res) {
           if (len) res.set('Content-Length', len);
         }
         headersSent = true;
+      } else if (!ranged) {
+        // Mid-response, only a ranged answer can be stitched on.
+        upstream.body?.cancel().catch(() => {});
+        if (await retry()) continue;
+        return giveUp(502);
       }
 
       const reader = upstream.body?.getReader();
       if (reader) {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          pos += value.byteLength;
-          if (!res.write(value)) await once(res, 'drain');
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            pos += value.byteLength;
+            failures = 0; // bytes are flowing: the next hiccup starts a new count
+            if (!res.write(value)) await once(res, 'drain');
+          }
+        } catch (e) {
+          // The connection broke mid-chunk: pick up from the byte we got to.
+          if (ranged && (await retry())) continue;
+          throw e;
         }
       }
       if (!ranged || pos > end) break;
@@ -694,3 +756,4 @@ export async function handleMediaProxy(req, res) {
 }
 
 const MEDIA_CHUNK = 2 * 1024 * 1024;
+const MEDIA_RETRIES = 4;

@@ -45,9 +45,18 @@ local backend with `localStorage.setItem('mediaApiBase','http://localhost:8787')
 - `src/player/CanvasEngine.ts` — the in-car engine. Web Audio's clock is the
   master timeline; pause and rebuffer are `audioContext.suspend()`. Frames are
   painted from a small queue on rAF, late frames dropped. Recovers by
-  restarting (live edge or same position), then software decoding; quality
+  restarting (live edge or same position, or the seek target if it failed
+  before the first frame), then software decoding; quality
   steps down on decoder overload, slow network or repeated rebuffering and
   back up after a healthy minute.
+- `src/player/MediaPlayer.tsx` — when an engine gives up, or resolving fails
+  with anything but a permanent code (`off_air`, `geo_blocked`, `restricted`,
+  `unavailable`, other 4xx, undecodable), it re-resolves with `fresh=1` and
+  resumes at the last position, showing "Reconnecting…": ~1.5 min of
+  attempts for YouTube (time offline doesn't count), one for broadcast
+  channels, before the error panel.
+- `src/player/retryFetch.ts` — every media fetch retries 403/429/5xx and
+  dropped connections a few times (mediabunny treats any non-2xx as fatal).
 - `src/player/hlsLoader.ts` — passed to mediabunny as `fetchFn`. Whole-segment
   cache that answers range requests as bytes arrive, sequential read-ahead,
   live playlist polling, throughput estimate (`network`). Trims live playlists
@@ -92,6 +101,9 @@ See `server/README.md` for endpoints. Key points:
   `url` is never fetched, the player calls `resolveYouTubeChannel`. `"region"`
   selects a country exit (`YT_PROXY_BR`) when one is configured; media
   requests follow the exit that signed their URL (`rememberYouTubeExit`).
+- `youtube.js`'s media proxy retries a failed 2 MB chunk (403/429/5xx, a
+  reset) and resumes at the byte it broke off at; `hlsProxy.js` retries 5xx
+  and YouTube 403s. `fresh=1` on `/resolve` and `/live` bypasses the URL cache.
 - `http.js` — all upstream fetches; retries through `UPSTREAM_PROXY` for hosts
   that answer 401/403/451.
 

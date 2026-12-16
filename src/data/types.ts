@@ -57,6 +57,8 @@ export interface StreamSpec {
   live: boolean;
   /** Length in seconds when already known (saves the player measuring it). */
   duration?: number;
+  /** VOD: start here (seconds from the start) instead of at the beginning. */
+  startAt?: number;
 }
 
 export const itemKey = (item: MediaItem): string =>

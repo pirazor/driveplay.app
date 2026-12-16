@@ -13,7 +13,7 @@ CORS, so the in-car player can download and decode the bytes itself.
 | GET | `/api/track/proxy?url=<playlist or segment>[&tail=<s>]` | HLS proxy: playlists are rewritten to route back through here; segments/keys stream through with range support. `tail` cuts a live playlist to its newest segments. |
 | GET | `/api/youtube/search?q=…&limit=…` | YouTube search |
 | GET | `/api/youtube/suggest?q=…` | Search suggestions |
-| GET | `/api/youtube/resolve?id=<id>&h=720&fps=30` | Stream URLs for a video (H.264 video + AAC audio, muxed fallback, or HLS for live) |
+| GET | `/api/youtube/resolve?id=<id>&h=720&fps=30` | Stream URLs for a video (H.264 video + AAC audio, muxed fallback, or HLS for live). `&fresh=1` extracts again instead of answering from memory (the player recovering from URLs that stopped working) |
 | GET | `/api/youtube/channel?id=@handle` | A channel's videos: live broadcasts first, then latest uploads and past broadcasts |
 | GET | `/api/youtube/live?channel=@handle&h=720&fps=30` | A YouTube channel as a TV channel: stream URLs (same shape as `resolve`) for what it is broadcasting now, or its latest finished broadcast when off air |
 | GET | `/api/youtube/proxy?url=<googlevideo url>` | YouTube media passthrough (range-aware, fetched upstream in bounded chunks) |

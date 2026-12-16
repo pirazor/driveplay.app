@@ -91,10 +91,13 @@ export interface ResolvedYouTube {
 }
 
 type StreamLimits = { maxHeight: number; maxFps: number | null };
-const limitsQuery = (opts: StreamLimits) => `h=${opts.maxHeight}&fps=${opts.maxFps ?? 60}`;
+/** `fresh`: the last stream URLs stopped working; have the server extract new ones. */
+type ResolveOptions = StreamLimits & { fresh?: boolean };
+const limitsQuery = (opts: ResolveOptions) =>
+  `h=${opts.maxHeight}&fps=${opts.maxFps ?? 60}${opts.fresh ? '&fresh=1' : ''}`;
 
 /** Server-side extraction → stream URLs shaped for the canvas player. */
-export async function resolveYouTube(videoId: string, opts: StreamLimits): Promise<ResolvedYouTube> {
+export async function resolveYouTube(videoId: string, opts: ResolveOptions): Promise<ResolvedYouTube> {
   const q = `url=${encodeURIComponent(videoId)}&${limitsQuery(opts)}`;
   return toResolved(await getJson<ResolveResponse>(`/api/youtube/resolve?${q}`, 70_000));
 }
@@ -103,7 +106,7 @@ export async function resolveYouTube(videoId: string, opts: StreamLimits): Promi
  * A YouTube channel played as a TV channel: what it is broadcasting right now,
  * or its latest finished broadcast when it is off air.
  */
-export async function resolveYouTubeChannel(handle: string, opts: StreamLimits): Promise<ResolvedYouTube> {
+export async function resolveYouTubeChannel(handle: string, opts: ResolveOptions): Promise<ResolvedYouTube> {
   const q = `channel=${encodeURIComponent(handle)}&${limitsQuery(opts)}`;
   return toResolved(await getJson<ResolveResponse>(`/api/youtube/live?${q}`, 70_000));
 }
