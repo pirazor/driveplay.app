@@ -29,6 +29,10 @@ export class HlsEngine extends BaseEngine {
     if (!stream.hls) {
       // Separate audio can't be attached to a <video>; use the muxed file.
       video.src = stream.audioUrl ? (stream.progressiveUrl ?? stream.url) : stream.url;
+      if (stream.startAt) {
+        const at = stream.startAt;
+        video.addEventListener('loadedmetadata', () => (video.currentTime = at), { once: true });
+      }
       return;
     }
     if (!Hls.isSupported()) {
@@ -47,6 +51,7 @@ export class HlsEngine extends BaseEngine {
       manifestLoadingMaxRetry: 6,
       levelLoadingMaxRetry: 6,
       fragLoadingMaxRetry: 6,
+      startPosition: stream.startAt ?? -1,
     });
     this.hls = hls;
     hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {

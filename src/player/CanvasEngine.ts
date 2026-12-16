@@ -13,6 +13,7 @@ import type { RenderProfile } from '../lib/settings';
 import { BaseEngine, type RenderTargets } from './engine';
 import { chooseVariant, readPlaylist, type Variant } from './hlsPlaylist';
 import { HlsLoader, network } from './hlsLoader';
+import { retryFetch } from './retryFetch';
 
 /**
  * Canvas engine — the in-car playback pipeline.
@@ -117,6 +118,8 @@ export class CanvasEngine extends BaseEngine {
   private dropped = 0;
   private overloadStrikes = 0;
   private pausedAt = 0;
+  /** Where the current (re)start was asked to begin: null = the default. */
+  private requestedAt: number | null = null;
 
   private raf = 0;
   private ticker = 0;
@@ -146,6 +149,7 @@ export class CanvasEngine extends BaseEngine {
   /** (Re)build the whole pipeline. `at` = media timestamp to start from, null = default. */
   private async start(at: number | null): Promise<void> {
     const epoch = ++this.epoch;
+    this.requestedAt = at;
     this.teardownPipeline();
     this.emit('loading');
 
@@ -156,7 +160,8 @@ export class CanvasEngine extends BaseEngine {
             // A few quick retries, then let the engine-level recovery take over.
             getRetryDelay: (attempts) => (attempts < 4 ? Math.min(0.4 * 2 ** attempts, 3) : null),
             // HLS goes through the read-ahead loader; it holds the bytes, so the demuxer's own cache stays small.
-            ...(this.loader ? { fetchFn: this.loader.fetch, maxCacheSize: 8 * 1024 * 1024 } : {}),
+            // Plain files get a fetch that retries the proxy's passing 403/5xx answers.
+            ...(this.loader ? { fetchFn: this.loader.fetch, maxCacheSize: 8 * 1024 * 1024 } : { fetchFn: retryFetch }),
           }),
           formats: ALL_FORMATS,
           // Plain running timestamps: gaps/ad-break discontinuities are closed up.
@@ -244,7 +249,7 @@ export class CanvasEngine extends BaseEngine {
             })
             .catch(() => {});
         }
-        startTs = at ?? first;
+        startTs = at ?? first + Math.max(0, this.stream.startAt ?? 0);
       }
       if (epoch !== this.epoch) return;
 
@@ -614,7 +619,8 @@ export class CanvasEngine extends BaseEngine {
     console.warn(`[player] recovering (${this.restarts}/${MAX_RESTARTS}):`, message);
     // Second attempt onwards: assume the hardware decoder is the problem.
     if (this.restarts >= 2) this.hardware = 'prefer-software';
-    const resumeAt = this.live || !this.started ? null : this.now();
+    // Failed before the first frame (e.g. right after a seek): retry from where that start was headed.
+    const resumeAt = this.live ? null : this.started ? this.now() : this.requestedAt;
     this.epoch++;
     this.teardownPipeline();
     this.emit('waiting');

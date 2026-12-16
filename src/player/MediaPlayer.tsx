@@ -37,6 +37,28 @@ type Status = 'resolving' | 'loading' | 'playing' | 'paused' | 'waiting' | 'bloc
 const HIDE_AFTER_MS = 4000;
 
 /**
+ * Automatic recovery. A stream that fails is resolved again (fresh URLs for
+ * YouTube) and restarted where it was, with these pauses between attempts:
+ * about a minute and a half of trying before the passenger sees an error.
+ * Time spent offline (a tunnel) does not count against it.
+ */
+const RECOVERY_DELAYS_MS = [800, 1500, 3000, 5000, 8000, 10_000, 15_000, 15_000, 15_000];
+/** A broadcaster that keeps failing is most likely off the air: give up sooner. */
+const BROADCAST_ATTEMPTS = 1;
+/** Playing this long means the last trouble is over: the next failure starts the count again. */
+const HEALTHY_MS = 20_000;
+
+type Failure = { message: string; code?: string };
+
+/** Failures that retrying cannot fix: show them at once. */
+function isPermanent(f: Failure): boolean {
+  if (f.code && ['off_air', 'geo_blocked', 'restricted', 'unavailable'].includes(f.code)) return true;
+  const http = /^http_(\d+)$/.exec(f.code ?? '');
+  if (http && Number(http[1]) >= 400 && Number(http[1]) < 500 && !['408', '429'].includes(http[1])) return true;
+  return /cannot decode|cannot play live|cannot read|no video track/i.test(f.message);
+}
+
+/**
  * The player surface: mounts a <canvas> (in-car pipeline) and a <video>
  * (compatibility), resolves the picked item to a stream, runs the engine and
  * draws passenger-sized controls on top.
@@ -48,7 +70,9 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
   const engineRef = useRef<PlaybackEngine | null>(null);
 
   const [status, setStatus] = useState<Status>('loading');
-  const [error, setError] = useState<{ message: string; code?: string } | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
+  /** Set while the player is recovering by itself: shown as "Reconnecting…", not as an error. */
+  const [recovering, setRecovering] = useState(false);
   const [surface, setSurface] = useState<'canvas' | 'video'>('canvas');
   const [forcedKind, setForcedKind] = useState<EngineKind | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -60,6 +84,11 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
   const [fullscreen, setFullscreen] = useState(false);
   const hideTimer = useRef(0);
   const mutedRef = useRef(false);
+  /** Recovery state for the current item (reset when the item changes). */
+  const failuresRef = useRef(0);
+  const healthySinceRef = useRef<number | null>(null);
+  const positionRef = useRef<number | null>(null);
+  const freshRef = useRef(false);
 
   const key = itemKey(item);
   const isChannel = item.kind === 'channel';
@@ -75,6 +104,11 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
   useEffect(() => {
     setForcedKind(null);
     setListOpen(false);
+    setRecovering(false);
+    setShowing(null);
+    failuresRef.current = 0;
+    positionRef.current = null;
+    freshRef.current = false;
   }, [key]);
 
   /* ------------------------------------------------------ engine lifecycle */
@@ -86,16 +120,61 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
     let cancelled = false;
     let engine: PlaybackEngine | null = null;
     let off = () => {};
+    let retryTimer = 0;
+    const onOnline = () => {
+      window.clearTimeout(retryTimer);
+      setAttempt((a) => a + 1);
+    };
 
+    // A recovery attempt carries on where playback was, with fresh stream URLs.
+    const fresh = freshRef.current;
+    freshRef.current = false;
+    const resumeAt = positionRef.current;
+    healthySinceRef.current = null;
     setError(null);
-    setTime(null);
+    if (resumeAt === null) setTime(null);
     setHeight(null);
-    setShowing(null);
     setStatus(isChannel && !tubeChannel ? 'loading' : 'resolving');
 
     const settings = settingsStore.get();
     const profile = resolveProfile(settings);
     const kind = forcedKind ?? chooseEngine(settings.engine);
+    const broadcast = isChannel && !tubeChannel;
+
+    /** Something went wrong: try again by ourselves, or (when that can't help) say so. */
+    const handleFailure = (failure: Failure) => {
+      if (cancelled) return;
+      // The canvas pipeline can't handle this stream on this device: fall back once.
+      if (kind === 'canvas' && !failure.code && /cannot decode|not available|cannot read/i.test(failure.message)) {
+        setForcedKind('video');
+        return;
+      }
+      const healthy = healthySinceRef.current;
+      if (healthy !== null && performance.now() - healthy > HEALTHY_MS) failuresRef.current = 0;
+      const limit = broadcast ? BROADCAST_ATTEMPTS : RECOVERY_DELAYS_MS.length;
+      if (isPermanent(failure) || failuresRef.current >= limit) {
+        console.warn('[player] giving up:', failure.message, failure.code ?? '');
+        setRecovering(false);
+        setError(failure);
+        setStatus('error');
+        return;
+      }
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      console.warn(`[player] recovering (attempt ${failuresRef.current + 1}${offline ? ', offline' : ''}):`, failure.message);
+      // No connection (a tunnel, a dead zone): wait for it without using up attempts.
+      if (!offline) failuresRef.current++;
+      const delay = RECOVERY_DELAYS_MS[Math.max(0, failuresRef.current - 1)];
+      freshRef.current = true;
+      setRecovering(true);
+      setStatus('waiting');
+      // The failed pipeline is done; the next attempt builds a new one.
+      off();
+      engine?.destroy();
+      engine = null;
+      engineRef.current = null;
+      if (offline) window.addEventListener('online', onOnline, { once: true });
+      retryTimer = window.setTimeout(() => setAttempt((a) => a + 1), offline ? 15_000 : delay);
+    };
 
     (async () => {
       // The engine code loads while the stream is being resolved.
@@ -104,18 +183,19 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
       let stream: StreamSpec;
       if (item.kind === 'channel' && item.channel.youtube) {
         rememberChannel(item.channel.id);
-        const resolved = await resolveYouTubeChannel(item.channel.youtube, profile);
+        const resolved = await resolveYouTubeChannel(item.channel.youtube, { ...profile, fresh });
         stream = resolved.stream;
         if (!cancelled) setShowing({ title: resolved.title, live: stream.live });
       } else if (item.kind === 'channel') {
         stream = channelStream(item.channel);
         rememberChannel(item.channel.id);
       } else {
-        const resolved = await resolveYouTube(item.video.videoId, profile);
+        const resolved = await resolveYouTube(item.video.videoId, { ...profile, fresh });
         stream = resolved.stream;
         rememberVideo(item.video);
       }
       if (cancelled) return;
+      if (resumeAt !== null && !stream.live) stream = { ...stream, startAt: resumeAt };
       setStatus('loading');
 
       const created = await engineReady;
@@ -130,26 +210,25 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
         if (cancelled) return;
         switch (evt) {
           case 'time':
+            if (payload?.currentTime !== undefined) positionRef.current = payload.currentTime;
             if (payload?.duration) setTime({ current: payload.currentTime ?? 0, duration: payload.duration });
             break;
           case 'playing':
             if (payload?.height) setHeight(payload.height);
+            healthySinceRef.current ??= performance.now();
+            setRecovering(false);
             setStatus('playing');
+            break;
+          case 'ended':
+            positionRef.current = null;
+            setStatus('ended');
             break;
           case 'loading':
             setStatus((s) => (s === 'playing' || s === 'waiting' ? 'waiting' : 'loading'));
             break;
-          case 'error': {
-            const message = payload?.error ?? 'Playback failed.';
-            // The canvas pipeline can't handle this stream on this device: fall back once.
-            if (kind === 'canvas' && /cannot decode|not available|cannot read/i.test(message)) {
-              setForcedKind('video');
-            } else {
-              setError({ message });
-              setStatus('error');
-            }
+          case 'error':
+            handleFailure({ message: payload?.error ?? 'Playback failed.' });
             break;
-          }
           default:
             setStatus(evt);
         }
@@ -158,16 +237,16 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
       await engine.load(stream, { video, canvas }, profile);
       if (!cancelled) await engine.play();
     })().catch((e) => {
-      if (cancelled) return;
-      setError({
+      handleFailure({
         message: e instanceof Error ? e.message : 'Could not start playback.',
         code: e instanceof BackendError ? e.code : undefined,
       });
-      setStatus('error');
     });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(retryTimer);
+      window.removeEventListener('online', onOnline);
       off();
       engine?.destroy();
       engineRef.current = null;
@@ -178,6 +257,8 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
 
   /* --------------------------------------------------------------- actions */
   const retry = useCallback(() => {
+    failuresRef.current = 0;
+    freshRef.current = true;
     setForcedKind(null);
     setAttempt((a) => a + 1);
   }, []);
@@ -333,7 +414,13 @@ export function MediaPlayer({ item, queue, onSelect, onStep, onBack }: Props) {
             style={{ animation: 'spin-slow 0.9s linear infinite' }}
           />
           <p className="rounded-full bg-black/50 px-3 py-1 text-sm font-medium text-white/80">
-            {status === 'resolving' ? 'Finding the stream…' : status === 'waiting' ? 'Buffering…' : 'Starting…'}
+            {recovering
+              ? 'Reconnecting…'
+              : status === 'resolving'
+                ? 'Finding the stream…'
+                : status === 'waiting'
+                  ? 'Buffering…'
+                  : 'Starting…'}
           </p>
         </div>
       )}
@@ -566,9 +653,13 @@ function explain(error: { message: string; code?: string }, isBroadcast: boolean
     case 'timeout':
       return 'YouTube took too long to answer. Try again.';
     default:
-      return /server|reach|network|fetch/i.test(error.message)
-        ? 'The media server could not be reached. Check the connection and try again.'
-        : `YouTube did not return a playable stream. ${fallback}`;
+      if (/server|reach|network|fetch/i.test(error.message)) {
+        return 'The media server could not be reached. Check the connection and try again.';
+      }
+      if (/could not be loaded|stopped sending/i.test(error.message)) {
+        return `The connection to this video kept dropping. ${fallback}`;
+      }
+      return `YouTube did not return a playable stream. ${fallback}`;
   }
 }
 

@@ -73,6 +73,32 @@ async function pump(reader, res) {
   res.end();
 }
 
+const isYouTubeMedia = (url) => /(^|\.)(googlevideo|youtube)\.com$/i.test(url.hostname);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A dropped connection or a 5xx is retried a couple of times before the
+ * player hears about it. So is a 403 from YouTube, which flaps for a few
+ * seconds through the egress proxy; a broadcaster's 403 is a geo-block and
+ * answers at once.
+ */
+async function fetchWithRetry(target, opts, attempts = 3) {
+  for (let i = 1; ; i++) {
+    let upstream;
+    try {
+      upstream = await upstreamFetch(target.toString(), opts);
+    } catch (e) {
+      if (i >= attempts || opts.signal.aborted) throw e;
+      await sleep(400 * i);
+      continue;
+    }
+    const passing = upstream.status >= 500 || (upstream.status === 403 && isYouTubeMedia(target));
+    if (!passing || i >= attempts || opts.signal.aborted) return upstream;
+    upstream.body?.cancel().catch(() => {});
+    await sleep(400 * i);
+  }
+}
+
 export async function handleHlsProxy(req, res) {
   const raw = req.query.url;
   if (typeof raw !== 'string' || !raw) throw new HttpError(400, 'Missing url');
@@ -82,9 +108,10 @@ export async function handleHlsProxy(req, res) {
   const headers = {};
   if (req.headers.range && !looksLikePlaylist(target.toString())) headers.Range = req.headers.range;
 
-  const upstream = await upstreamFetch(target.toString(), {
+  const signal = abortOnClose(res);
+  const upstream = await fetchWithRetry(target, {
     headers,
-    signal: abortOnClose(res),
+    signal,
     region: req.query.via === 'region',
   });
 

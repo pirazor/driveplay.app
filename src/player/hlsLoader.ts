@@ -1,4 +1,5 @@
 import { parseMediaPlaylist, trimLivePlaylist, type MediaPlaylist } from './hlsPlaylist';
+import { retryFetch } from './retryFetch';
 
 /**
  * HLS loader — the demuxer's `fetch`, with a read-ahead cache behind it.
@@ -201,7 +202,7 @@ export class HlsLoader {
   private async download(entry: Entry): Promise<void> {
     let headersAt = 0;
     try {
-      const res = await fetch(entry.url, { signal: entry.abort.signal, cache: 'no-store' });
+      const res = await retryFetch(entry.url, { signal: entry.abort.signal, cache: 'no-store' });
       if (!res.ok || !res.body) throw new HttpError(res.status || 502);
       entry.type = res.headers.get('content-type') ?? '';
       entry.playlist ||= /mpegurl/i.test(entry.type);
@@ -344,7 +345,7 @@ export class HlsLoader {
   }
 
   private direct(url: string, range: string | null, signal?: AbortSignal): Promise<Response> {
-    return fetch(url, { headers: range ? { Range: range } : undefined, signal, cache: 'no-store' });
+    return retryFetch(url, { headers: range ? { Range: range } : undefined, signal, cache: 'no-store' });
   }
 
   private wait(entry: Entry, signal?: AbortSignal): Promise<void> {
